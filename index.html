@@ -2276,7 +2276,7 @@ function renderPeople(){
         et === "intern" ? sel("Internship length", Number(p.tenure) === 3 ? 3 : 6, [[3, "3-month"], [6, "6-month"]], v => save({ tenure: Number(v) }), { style:"margin-top:4px" }) : null),
       h("td", null, inp("Joining date", p.join || joinOf(id), "date", v => save({ join: v || null }))),
       h("td", null, inp("Birthday (DD-MM)", p.dob ? p.dob.slice(3) + "-" + p.dob.slice(0, 2) : "", "text", v => { const m = v.trim().match(/^(\d{1,2})[-\/.](\d{1,2})$/); if (!v.trim()) save({ dob: null }); else if (m && +m[1] <= 31 && +m[2] <= 12) save({ dob: pad(+m[2]) + "-" + pad(+m[1]) }); else toast("Use day-month, like 14-08."); }, { placeholder:"DD-MM", style:"width:70px" })),
-      h("td", null, sel("Role", role, [["employee","Employee"],["finance","Finance"],["manager","Manager"],["admin","HR / Admin"]], v => save({ role: v }), { disabled: isMe && S.owner })),
+      h("td", null, isMe && S.owner ? h("span", { class:"pill rolepill", text:"CEO" }) : sel("Role", role === "manager" ? "manager" : "employee", [["employee","Employee"],["manager","Manager"]], v => save({ role: v }))),   // HR and Finance work happens in the HR Admin / Finance Admin logins, never on a personal profile
       h("td", null, sel("Reports to", mgrOf(id), [["", "No manager"], ...leads.filter(x => x !== id).map(x => [x, x === S.uid ? "Me" : nameOf(x)])], v => save({ manager: v || null }))),
       h("td", null, sel("KRA sheet", p.kra || "", [["", sheetOf(id) && !p.kra ? `Auto: ${KSHEET[sheetOf(id)]}` : "Auto (from position)"], ...Object.entries(KSHEET), ["none", "No KRA sheet"]], v => save({ kra: v || null }))),
       h("td", null, et === "employee" ? inp("EL carried forward", p.elCarry || 0, "number", v => save({ elCarry: Math.min(Number(P.elCarryMax), Math.max(0, Number(v) || 0)) }), { min:"0", max: String(P.elCarryMax), style:"width:70px" }) : h("span", { class:"muted", text:"—" })),
@@ -3079,7 +3079,7 @@ function renderInviteBar(){
   $("#inviteSum").textContent = `${ids.length} people still to sign up`;
   $("#inviteAll").onclick = () => copyText(ids.map(id => `— ${nameOf(id)} —\n${inviteText(id)}`).join("\n\n"), `${ids.length} invites copied. Paste each one to that person on WhatsApp or email.`);
 }
-// ---------- logins made by the CEO or HR Coordinator ----------
+// ---------- logins made by the CEO or the HR Admin login ----------
 const suggestPw = () => { const a = "abcdefghjkmnpqrstuvwxyz", A = "ABCDEFGHJKLMNPQRSTUVWXYZ", d = "23456789", r = n => { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % n; };
   return A[r(A.length)] + Array.from({ length: 5 }, () => a[r(a.length)]).join("") + "@" + Array.from({ length: 4 }, () => d[r(d.length)]).join(""); };
 function showLoginNote(name, email, pw, what){
