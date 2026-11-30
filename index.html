@@ -69,6 +69,8 @@ const css = `
 #accessDlg .chip button{border:0;background:none;cursor:pointer;font-size:15px;line-height:1;color:var(--muted,#5C6479);padding:0 4px}
 #accessDlg .tag{font-size:12px;font-weight:600;background:var(--sunk,#EBEDF2);border-radius:999px;padding:3px 10px}
 #accessDlg .muted{color:var(--muted,#5C6479);font-size:13px}
+#accessDlg .dept input{padding:7px 10px;border-radius:8px;border:1px solid var(--line,#DDE1E9);background:var(--surface,#fff);color:inherit;font-size:13px;width:100%}
+#accessDlg .gobtn{border:0;border-radius:8px;padding:8px 12px;background:var(--ink,#151A2D);color:var(--bg,#fff);font-weight:600;cursor:pointer}
 `;
 document.head.append(el("style", { text: css }));
 let gate = null;
@@ -230,7 +232,7 @@ async function openAccess(){
   const old = document.getElementById("accessDlg"); if (old) old.remove();
   const { data, error } = await sb.rpc("list_members");
   const list = data || [], isCEO = ctx.role === "owner";
-  const label = { pending: "No access", member: "Employee", admin: "Manager", hr: "HR Coordinator", hr_team: "HR team", finance: "Finance Coordinator", finance_team: "Finance team", owner: "CEO" };
+  const label = { pending: "No access", member: "Employee", admin: "Manager", hr: "HR Admin login", hr_team: "HR team (old)", finance: "Finance Admin login", finance_team: "Finance team (old)", owner: "CEO" };
   const msg = el("div", { style: "font-size:13px;color:var(--muted,#5C6479);min-height:18px", role: "status" });
   const setRole = async (m, role, note) => {
     const { error: er } = await sb.from("members").update({ role }).eq("user_id", m.user_id);
@@ -240,22 +242,28 @@ async function openAccess(){
   };
   const named = m => m.name || m.email || "—";
   const pickable = list.filter(m => m.role !== "owner" && m.role !== "pending");
-  const dept = (key, title, coordText, teamText) => {
-    const coord = list.find(m => m.role === key), team = list.filter(m => m.role === key + "_team");
-    const box = el("div", { class: "dept" });
-    const head = el("div", { class: "dhead" }, el("h3", { text: title }));
-    const coordRow = isCEO
-      ? el("select", { id: "acc_" + key, "aria-label": `${title} coordinator`, onchange: e => { const m = list.find(x => x.user_id === e.target.value);
-            if (m) setRole(m, key, `${named(m)} is now the ${label[key]}${coord ? `. ${named(coord)} moved to the ${label[key + "_team"]}.` : "."}`);
-            else if (coord) setRole(coord, "member", `${named(coord)} is no longer the ${label[key]}.`); } },
-          el("option", { value: "", text: "No coordinator yet" }), ...pickable.filter(m => m.role !== key + "_team" || true).map(m => el("option", { value: m.user_id, selected: coord && coord.user_id === m.user_id, text: named(m) + (m.email ? " · " + m.email : "") })))
-      : el("div", { style: "font-weight:600", text: coord ? named(coord) : "No coordinator yet" });
-    const chips = el("div", { class: "chips" }, ...(team.length ? team.map(m => el("span", { class: "chip" }, named(m),
-        isCEO ? el("button", { type: "button", "aria-label": `Remove ${named(m)} from ${title} team`, onclick: () => setRole(m, "member", `${named(m)} removed from the ${label[key + "_team"]}.`), text: "×" }) : "")) : [el("span", { class: "muted", text: "Nobody yet" })]));
-    const add = isCEO ? el("select", { id: "acc_" + key + "_add", "aria-label": `Add someone to the ${title} team`, onchange: e => { const m = list.find(x => x.user_id === e.target.value); if (m) setRole(m, key + "_team", `${named(m)} added to the ${label[key + "_team"]}.`); } },
-        el("option", { value: "", text: "Add to team…" }), ...pickable.filter(m => m.role !== key && m.role !== key + "_team").map(m => el("option", { value: m.user_id, text: named(m) }))) : null;
-    box.append(head, el("div", { class: "lbl", text: "Coordinator (main access)" }), coordRow, el("p", { class: "hint", text: coordText }),
-      el("div", { class: "lbl", text: "Team (restricted access)" }), chips, add || "", el("p", { class: "hint", text: teamText }));
+  const genPw = () => { const a = "abcdefghjkmnpqrstuvwxyz", A = "ABCDEFGHJKLMNPQRSTUVWXYZ", d = "23456789", r = n => { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % n; };
+    return A[r(A.length)] + Array.from({ length: 5 }, () => a[r(a.length)]).join("") + "@" + Array.from({ length: 4 }, () => d[r(d.length)]).join(""); };
+  const dept = (key, title, defEmail, what) => {
+    const acct = list.find(m => m.role === key) || null;
+    const box = el("div", { class: "dept" }, el("h3", { text: title + " login" }));
+    box.append(el("div", { class: "lbl", text: acct ? "Current login" : "Not created yet" }),
+      acct ? el("div", { style: "font-weight:600", text: acct.email || "—" }) : el("div", { class: "muted", text: "Create it once. It stays with the department when people change." }));
+    if (isCEO) {
+      const em = el("input", { id: "acc_" + key + "_email", type: "email", value: acct ? acct.email || "" : defEmail, "aria-label": `${title} login email` });
+      const pw = el("input", { id: "acc_" + key + "_pw", type: "text", value: acct ? "" : genPw(), placeholder: acct ? "New password (leave empty to keep)" : "", "aria-label": `${title} login password`, style: "font-family:ui-monospace,Menlo,monospace" });
+      const out = el("div", { class: "hint" });
+      const go = el("button", { type: "button", class: "gobtn", text: acct ? "Save and hand over" : `Create ${title} login`, onclick: async () => {
+        go.disabled = true; out.textContent = "Saving…";
+        try { const r = await drive.call({ op: "dept_login", dept: key, email: em.value.trim(), password: pw.value });
+          const text = `${r.name} login for Atraski People\nLink: ${location.origin + location.pathname}\nEmail: ${r.email}${pw.value ? "\nPassword: " + pw.value : ""}`;
+          await openAccess(); const st = document.querySelector("#accessDlg [role=status]");
+          if (st) { st.replaceChildren(el("b", { text: `${r.name} login ${r.created ? "created" : "updated"}. ` }), `Email: ${r.email}${pw.value ? " · Password: " + pw.value : ""} `,
+            el("button", { type: "button", class: "gobtn", text: "Copy login details", onclick: async () => { try { await navigator.clipboard.writeText(text); st.append(" Copied."); } catch { st.append(" Select and copy the details above."); } } })); }
+        } catch (e) { out.textContent = e.message || String(e); go.disabled = false; } } });
+      box.append(el("div", { class: "lbl", text: acct ? "Hand over: change email and/or password" : "Email and password" }), em, pw, go, out);
+    }
+    box.append(el("p", { class: "hint", text: what }));
     return box;
   };
   const deptRoles = ["hr", "hr_team", "finance", "finance_team", "owner"];
@@ -272,11 +280,9 @@ async function openAccess(){
     el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:12px" }, el("h2", { style: "margin:0;font-size:18px", text: "Who can use the portal" }),
       el("button", { type: "button", onclick: () => dlg.remove(), style: "border:1px solid var(--line,#DDE1E9);background:none;border-radius:8px;padding:6px 12px;cursor:pointer", text: "Close" })),
     error ? el("div", { text: error.message }) : el("div", { class: "depts" },
-      dept("hr", "HR", "Everything HR runs: employee records and joining codes, personal documents, hiring, exits and letters, policies and help desk. No salaries.",
-        "Attendance, leave, WFH and approvals for everyone, and team reports. No personal documents, hiring, exits or salaries."),
-      dept("finance", "Finance", "Verifies travel claims and invoices, manages loans and advances, and checks the monthly pay run before it is locked. Sees pay-run totals only when sent for checking.",
-        "Verifies travel claims and invoices only. No pay-run check, loans or salaries.")),
-    isCEO ? "" : el("p", { class: "hint", text: "Only the CEO can change HR and Finance access." }),
+      dept("hr", "HR Admin", "hr@atraski.com", "Department login for HR work: employee records, logins and joining codes, documents, hiring, exits, letters, policies, leave approvals and help desk. No salaries. It has no punch-in or payslips; the HR person punches in with their own employee login."),
+      dept("finance", "Finance Admin", "finance@atraski.com", "Department login for finance work: travel claims and invoices, loans and advances, and checking the monthly pay run. It has no punch-in or payslips; the finance person punches in with their own employee login.")),
+    isCEO ? el("p", { class: "hint", text: "When the HR or Finance person changes, set a new password here (and a new email if needed) and give it to the new person. Their own employee login is separate and stays theirs." }) : el("p", { class: "hint", text: "Only the CEO can manage the HR Admin and Finance Admin logins." }),
     el("h3", { style: "margin:4px 0 0;font-size:15px", text: "Everyone" }),
     el("p", { class: "hint", text: "New sign-ups wait here with no access unless they used a joining code. Employee: their own attendance, leave, travel, reviews and payslips. Manager: also approves their team." }),
     el("div", { style: "overflow:auto" }, el("table", null, el("thead", null, el("tr", null, el("th", { text: "Name" }), el("th", { text: "Email" }), el("th", { text: "Signed up" }), el("th", { text: "Access" }))), el("tbody", null, ...rows))),
@@ -288,7 +294,7 @@ async function openAccess(){
 const drive = {
   async call(body){
     const { data } = await sb.auth.getSession(); const tok = data && data.session && data.session.access_token;
-    const fn = ["letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password"].includes(body && body.op) ? "accounts" : "drive";
+    const fn = ["letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
     const r = await fetch(SB_URL + "/functions/v1/" + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The server answered " + r.status));
@@ -1778,7 +1784,7 @@ const ROLE_INFO = {
 function realRole(){ if (S.owner || S.hr || S.hrTeam) return "admin"; if (S.admin) return roleOf(S.uid) === "admin" ? "admin" : "manager"; const r0 = roleOf(S.uid); return r0 === "finance" ? "employee" : r0; }
 function effRole(){ const rr = realRole(); return rr === "admin" && S.viewAs.role ? S.viewAs.role : rr; }
 function mgrId(){ return S.viewAs.role === "manager" && S.viewAs.mgr ? S.viewAs.mgr : S.uid; }
-function teamIds(){ return Object.keys(S.team).filter(id => !(S.ppl[id] && S.ppl[id].exited)).sort((a,b) => nameOf(a).localeCompare(nameOf(b))); }
+function teamIds(){ return Object.keys(S.team).filter(id => !(S.ppl[id] && (S.ppl[id].exited || S.ppl[id].shared))).sort((a,b) => nameOf(a).localeCompare(nameOf(b))); }
 function scopeIds(){
   const role = effRole(), all = teamIds();
   if (role === "admin") return all;
@@ -1809,7 +1815,7 @@ function renderRole(){
     }
     va.replaceChildren(...kids);
   }
-  if (S.uid) $("#meChip").replaceChildren(h("img", { src: S.me.avatarUrl, alt: "" }), h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.hr ? "HR Coordinator" : S.hrTeam ? "HR team" : S.finHead && rr === "employee" ? "Finance Coordinator" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
+  if (S.uid) $("#meChip").replaceChildren(h("img", { src: S.me.avatarUrl, alt: "" }), h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.hr ? "HR Admin" : S.hrTeam ? "HR team" : S.finHead ? "Finance Admin" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
 }
 async function refreshNames(){
   if (!user) return;
@@ -4295,7 +4301,7 @@ function renderDirectory(){
   const ds = $("#dirDept"); if (ds.options.length <= 1) ds.append(...DEPTS.map(d => h("option", { value:d, text:d })));
   $("#dirCards").setAttribute("aria-pressed", String(S.dirView === "cards")); $("#dirTree").setAttribute("aria-pressed", String(S.dirView === "tree"));
   const q = $("#dirQ").value.trim().toLowerCase(), dept = ds.value;
-  const ids = Object.keys(S.ppl).filter(id => S.ppl[id] && !S.ppl[id].exited && (S.ppl[id].pos || S.ppl[id].role || S.ppl[id].dept || S.ppl[id].manager)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const ids = Object.keys(S.ppl).filter(id => S.ppl[id] && !S.ppl[id].exited && !S.ppl[id].shared && (S.ppl[id].pos || S.ppl[id].role || S.ppl[id].dept || S.ppl[id].manager)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const match = id => { const p = person(id); return (!dept || p.dept === dept) && (!q || [nameOf(id), p.pos, p.dept, companyOf(id), p.code].join(" ").toLowerCase().includes(q)); };
   const card = id => { const p = person(id), mg = mgrOf(id);
     return h("div", { class:"pcard" }, h("div", { class:"who" }, avatar(id) || h("span", { class:"avatar-ph", text: nameOf(id)[0] }), h("div", { style:"min-width:0" }, h("div", { style:"font-weight:600", text: nameOf(id) }), h("div", { class:"meta", text: p.pos || "—" }))),
@@ -4422,7 +4428,7 @@ function renderTopbar(){
   $("#tbDate").textContent = new Date().toLocaleDateString("en-IN", { weekday:"long", day:"numeric", month:"long" });
   const qp = $("#quickPunch"), r = (location.hash || "#home").slice(1);
   const rec = S.cur && S.cur.days && S.cur.days[S.today.slice(8)], sess = (rec && rec.s) || [], open = sess.find(x => !x.o);
-  qp.hidden = !S.uid || r === "me" || r === "home" || r === "" || (!open && !!offReason(S.today) && !sess.length);
+  qp.hidden = !S.uid || S.deptAdmin || r === "me" || r === "home" || r === "" || (!open && !!offReason(S.today) && !sess.length);
   if (qp.hidden) return;
   qp.disabled = !(S.ready && S.rootExists && !S.readOnly && !missedLive() && !S.busy);
   qp.classList.toggle("in", !!open);
@@ -4436,7 +4442,8 @@ function route(){
   const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.viewAs.role ? ["life"] : []), "people","org", ...(S.owner && !S.viewAs.role ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
   if (!S.payOn && !S.owner) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
-  if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // HR team: no employee records, structure or policy settings
+  if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
+  if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   let r = (location.hash || "").slice(1);
@@ -4476,7 +4483,7 @@ async function init(){
   const C = window.claude;
   if (!C || !C.use) { S.ready = true; renderAll(); return; }
   [db, user, downloads, assets, drv, acc] = await Promise.all([C.use("db"), C.use("user"), C.use("downloads"), C.use("assets"), C.use("drive"), C.use("access")]);
-  if (user) { S.me = await user.me(); S.uid = S.me.id; S.admin = await user.canEdit(); S.owner = await user.isOwner(); S.finance = (await user.can("finance")) === true; S.hr = (await user.can("hr")) === true; S.hrTeam = (await user.can("hr_team")) === true; S.finHead = (await user.can("finance_head")) === true; }
+  if (user) { S.me = await user.me(); S.uid = S.me.id; S.admin = await user.canEdit(); S.owner = await user.isOwner(); S.finance = (await user.can("finance")) === true; S.hr = (await user.can("hr")) === true; S.hrTeam = (await user.can("hr_team")) === true; S.finHead = (await user.can("finance_head")) === true; S.deptAdmin = !S.owner && (S.hr || S.finHead); }
   S.ready = true;
   if (!db) { renderAll(); return; }
   const loadTimer = setTimeout(() => { S.stale = true; renderBanners(); }, 10000);
@@ -4497,7 +4504,7 @@ async function init(){
   if (S.uid) {
     db.doc(`att/${S.uid}`).onSnapshot(async s => {
       S.root = s.data() || null; S.rootExists = s.exists;
-      if (!s.exists && !s.metadata.fromCache && !creating && !S.readOnly) {
+      if (!s.exists && !s.metadata.fromCache && !creating && !S.readOnly && !S.deptAdmin) {   // department admin logins never punch in
         creating = true;
         try { await rootRef().set({ joined: Date.now(), company: "Atraski", title: "", requests: {}, live: null }); }
         catch (e) { if (e && e.code === "invalid_argument") S.readOnly = true; }

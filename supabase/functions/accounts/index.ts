@@ -1,4 +1,4 @@
-// Atraski People: logins created and reset by the CEO or the HR Coordinator.
+// Atraski People: logins created and reset by the CEO or the HR Admin login.
 // create_login: makes the account with the given email and password, already confirmed, and links it
 //               to the person's pre-filled record through their joining code (the sign-up trigger does the linking).
 // set_password: sets a new password for someone who already has a login.
@@ -16,7 +16,7 @@ async function caller(req: Request) {
   const { data, error } = await admin.auth.getUser(tok); need(!error && data && data.user, "Your session has ended. Sign in again.", 401);
   const { data: m } = await admin.from("members").select("role").eq("user_id", data!.user!.id).maybeSingle();
   const role = (m && m.role) || "pending";
-  need(role === "owner" || role === "hr", "Only the CEO or the HR Coordinator can manage logins.", 403);
+  need(role === "owner" || role === "hr", "Only the CEO or the HR Admin login can manage logins.", 403);
   return { uid: data!.user!.id, role };
 }
 async function rolesDoc() { const { data, error } = await admin.from("docs").select("data").eq("path", "config/roles").maybeSingle(); if (error) throw error; return (data && data.data) || { users: {} }; }
@@ -59,6 +59,39 @@ async function setPassword(c: { uid: string; role: string }, b: any) {
   return { ok: true, email: m!.email };
 }
 
+// Department admin logins (HR Admin, Finance Admin): one shared login per department, owned by the company.
+// The CEO creates it once, then hands it over by changing its email and/or password. It never punches in.
+const DEPT: Record<string, { role: string; name: string; dept: string }> = { hr: { role: "hr", name: "HR Admin", dept: "HR" }, finance: { role: "finance", name: "Finance Admin", dept: "Finance" } };
+async function deptLogin(c: { uid: string; role: string }, b: any) {
+  need(c.role === "owner", "Only the CEO can manage department admin logins.", 403);
+  const d = DEPT[String(b.dept || "")]; need(d, "Unknown department.");
+  const email = String(b.email || "").trim().toLowerCase(), password = String(b.password || "");
+  need(okEmail(email), "Enter a valid email address.");
+  need(!password || okPassword(password), "Use a password of at least 8 characters.");
+  const doc = await rolesDoc(), users = doc.users || {};
+  const { data: ms, error: me } = await admin.from("members").select("user_id,role,email").eq("role", d.role); if (me) throw me;
+  const cur = (ms || []).find((m: any) => users[m.user_id] && users[m.user_id].shared) || null;
+  let uid: string, created = false;
+  if (cur) {   // hand over: new email and/or password on the same department login
+    uid = cur.user_id;
+    const patch: any = {}; if (email !== String(cur.email || "").toLowerCase()) { patch.email = email; patch.email_confirm = true; } if (password) patch.password = password;
+    if (Object.keys(patch).length) { const { error } = await admin.auth.admin.updateUserById(uid, patch); if (error) throw new Fail(/already|registered|exists/i.test(error.message) ? "That email already has a login." : error.message); }
+    if (patch.email) await admin.from("members").update({ email }).eq("user_id", uid);
+  } else {
+    need(okPassword(password), "Set a password of at least 8 characters for the new login.");
+    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name: d.name } });
+    if (error) throw new Fail(/already|registered|exists/i.test(error.message) ? "That email already has a login. Use a different email." : error.message, 409);
+    uid = data.user!.id; created = true;
+  }
+  await admin.from("members").update({ role: d.role, name: d.name }).eq("user_id", uid);
+  // any personal login that still holds this department role goes back to Employee: one admin login per department
+  for (const m of (ms || [])) if (m.user_id !== uid) await admin.from("members").update({ role: "member" }).eq("user_id", m.user_id);
+  const fresh = await rolesDoc(); fresh.users = fresh.users || {};
+  fresh.users[uid] = { ...(fresh.users[uid] || {}), name: d.name, shared: true, dept: d.dept, role: "admin", workEmail: email };
+  await admin.from("docs").update({ data: fresh }).eq("path", "config/roles");
+  return { ok: true, uid, email, created, name: d.name };
+}
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
@@ -67,6 +100,7 @@ Deno.serve(async req => {
     switch (b.op) {
       case "create_login": return json(await createLogin(b));
       case "set_password": return json(await setPassword(c, b));
+      case "dept_login": return json(await deptLogin(c, b));
       default: throw new Fail("Unknown action");
     }
   } catch (e) {
