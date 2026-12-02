@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230F1730'/%3E%3Ctext x='32' y='42' font-size='26' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23FF8A5C'%3EAP%3C/text%3E%3C/svg%3E">
 <title>Atraski People</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>:root{color-scheme:light}body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -30,13 +30,13 @@ function el(tag, props, ...kids){ const e = document.createElement(tag); for (co
 const css = `
 #gate{position:fixed;inset:0;z-index:50;background:var(--bg,#F4F6FA);display:grid;place-items:center;padding:24px max(16px,env(safe-area-inset-left,0px));overflow:auto}
 #gate .gwrap{width:100%;max-width:920px;display:grid;grid-template-columns:1.05fr 1fr;border-radius:22px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(16,24,40,.35);border:1px solid var(--line,#E2E6EE);background:var(--surface,#fff)}
-#gate .brandp{background:#0F1730;color:#C7CDE0;padding:36px;display:grid;align-content:space-between;gap:28px;position:relative;overflow:hidden}
-#gate .brandp::after{content:"";position:absolute;right:-90px;bottom:-90px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(255,138,92,.35),transparent 70%)}
-#gate .bmark{width:44px;height:44px;border-radius:12px;background:#FF8A5C;color:#0F1730;display:grid;place-items:center;font-weight:800;font-family:var(--f-display,system-ui)}
+#gate .brandp{background:#15171D;color:#C9CBD2;padding:36px;display:grid;align-content:space-between;gap:28px;position:relative;overflow:hidden}
+#gate .brandp::after{content:"";position:absolute;right:-90px;bottom:-90px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(201,166,107,.22),transparent 70%)}
+#gate .bmark{width:44px;height:44px;border-radius:11px;background:linear-gradient(145deg,#D8BC86,#A8834B);color:#15171D;display:grid;place-items:center;font-weight:800;font-family:var(--f-display,system-ui)}
 #gate .brandp h2{color:#fff;font-family:var(--f-display,system-ui);font-size:28px;line-height:1.15;margin:14px 0 6px}
 #gate .brandp ul{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:13.5px;position:relative;z-index:1}
 #gate .brandp li{display:flex;gap:10px;align-items:flex-start}
-#gate .brandp li::before{content:"";width:6px;height:6px;border-radius:50%;background:#FF8A5C;margin-top:7px;flex:none}
+#gate .brandp li::before{content:"";width:6px;height:6px;border-radius:50%;background:#C9A66B;margin-top:7px;flex:none}
 #gate .card{width:100%;background:var(--surface,#fff);padding:36px;display:grid;gap:14px;align-content:center}
 @media (max-width:760px){#gate .gwrap{grid-template-columns:1fr;max-width:440px}#gate .brandp{padding:24px}#gate .brandp ul{display:none}#gate .brandp h2{font-size:22px}#gate .card{padding:24px}}
 #gate h1{font-family:var(--f-display,system-ui);font-size:24px;margin:0} #gate p{margin:0;color:var(--muted,#5C6479);font-size:13px}
@@ -45,7 +45,7 @@ const css = `
 #gate .tabs button[aria-pressed="true"]{background:var(--surface,#fff);color:var(--ink,#151A2D)}
 #gate label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--muted,#5C6479)}
 #gate input{border:1px solid var(--line,#DDE1E9);border-radius:10px;padding:11px 12px;font:inherit;background:var(--surface,#fff);color:var(--ink,#151A2D)}
-#gate .go{border:0;border-radius:12px;padding:13px;font-weight:700;background:var(--accent,#D9481C);color:var(--accent-ink,#fff);font-size:15px;box-shadow:0 10px 24px -12px rgba(217,72,28,.7)}
+#gate .go{border:0;border-radius:10px;padding:13px;font-weight:600;background:var(--accent,#1E2230);color:var(--accent-ink,#fff);font-size:15px;box-shadow:none;letter-spacing:.01em}
 #gate input:focus{outline:none;border-color:var(--accent,#D9481C);box-shadow:0 0 0 3px rgba(217,72,28,.15)}
 #gate .err{color:var(--absent,#CF2E2E);font-size:13px;min-height:1em}
 #gate .lnk{background:none;border:0;color:var(--muted,#5C6479);text-decoration:underline;font-size:12px;justify-self:start;padding:0}
@@ -825,7 +825,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     <div class="panel stack">
       <div id="loginNote" hidden></div>
       <div class="row between"><div><span class="eyebrow">Admin</span><h2>People</h2></div><div class="row" id="inviteBar" hidden><span class="muted" id="inviteSum" style="font-size:13px"></span><button class="btn sm primary" type="button" id="inviteAll">Copy all invites</button></div></div>
-      <p class="muted" style="margin:0;font-size:13px;max-width:80ch">Each person's HR record decides their leave entitlement, WFH eligibility and approver. Picking a position fills in the employee type and probation from the HR Master. Give managers and HR <b>Manager / HR</b> access from the <b>Access</b> button; everyone else gets <b>Employee</b>.</p>
+      <p class="muted" style="margin:0;font-size:13px;max-width:80ch">Each person's record decides their leave, WFH eligibility and who approves their requests. Picking a position fills in the employee type and probation. Personal logins are Employee or Manager only; HR and Finance work is done in the HR Admin and Finance Admin logins (Access button).</p>
       <div class="tbl-wrap"><table class="ppl" style="min-width:1250px">
         <thead><tr><th>Person</th><th>Code</th><th>Company</th><th>Base office</th><th>Department</th><th>Position</th><th>Type</th><th>Joined</th><th>Birthday</th><th>Role</th><th>Reports to</th><th>KRA sheet</th><th>EL carried</th><th>WFH override</th><th id="pplDocsTh">Documents</th></tr></thead>
         <tbody id="pplBody"></tbody>
@@ -1410,6 +1410,135 @@ tbody tr:hover td{background:color-mix(in srgb, var(--role) 5%, var(--surface))}
 .c-lwp{color:var(--absent);background:var(--absent-bg)}
 .day.c-uwfh{background:var(--half-bg)} .day.c-uwfh .l{color:var(--half)}
 .day.c-lwp{background:var(--absent-bg)} .day.c-lwp .l{color:var(--absent)}
+</style>
+<style id="theme3">
+/* Atraski People · classic theme: graphite rail, quiet porcelain canvas, one muted brass accent for every role,
+   hairline structure instead of heavy cards, fine tabular numerals. Colour is reserved for status. */
+:root,:root[data-role="manager"],:root[data-role="admin"]{
+  --bg:#F5F5F3;--surface:#FFFFFF;--sunk:#F2F2EF;--ink:#191B22;--muted:#6A6E79;--line:#E6E5E1;
+  --brass:#A8834B;--brass-ink:#7C5F31;--brass-soft:#F4EDE1;
+  --role:#1E2230;--role-bg:#F1EFEA;--role-hi:#C9A66B;--on-role:#FFFFFF;
+  --accent:#1E2230;--accent-ink:#FFFFFF;
+  --side:#15171D;--side-2:#20232C;--side-ink:#C9CBD2;--side-muted:#7C808C;
+  --office:#3C5F9E;--office-bg:#EAF0F8;--wfh:#2F7D6D;--wfh-bg:#E5F2EE;--leave:#6F5596;--leave-bg:#EFEAF5;--half:#A0702A;--half-bg:#F7EFE1;--absent:#B4433A;--absent-bg:#F8E8E6;--off:#9A9CA3;--off-bg:#F0F0EE;--late:#A0702A;
+  --f-display:"Plus Jakarta Sans","Inter",system-ui,sans-serif;--f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --shadow:0 1px 2px rgba(20,22,30,.04);--shadow-lg:0 24px 48px -24px rgba(20,22,30,.30);--r:14px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]),:root:not([data-theme="light"])[data-role="manager"],:root:not([data-theme="light"])[data-role="admin"]{
+  --bg:#101115;--surface:#17191F;--sunk:#1D1F26;--ink:#ECEBE7;--muted:#9C9FA8;--line:#2A2C34;
+  --brass:#D2B07A;--brass-ink:#E2C490;--brass-soft:#2A2519;
+  --role:#E9E2D3;--role-bg:#26231C;--role-hi:#D2B07A;--on-role:#15171D;--accent:#E9E2D3;--accent-ink:#15171D;
+  --side:#0B0C0F;--side-2:#1B1D23;
+  --office:#8FAEE6;--office-bg:#1C2535;--wfh:#6FC7B3;--wfh-bg:#16302B;--leave:#B9A2DE;--leave-bg:#261F33;--half:#E3B56A;--half-bg:#302612;--absent:#EE8C82;--absent-bg:#3A1D1A;--off-bg:#1F2026;
+  --shadow:0 1px 2px rgba(0,0,0,.35);--shadow-lg:0 24px 48px -24px rgba(0,0,0,.7);color-scheme:dark}}
+:root[data-theme="dark"],:root[data-theme="dark"][data-role="manager"],:root[data-theme="dark"][data-role="admin"]{
+  --bg:#101115;--surface:#17191F;--sunk:#1D1F26;--ink:#ECEBE7;--muted:#9C9FA8;--line:#2A2C34;
+  --brass:#D2B07A;--brass-ink:#E2C490;--brass-soft:#2A2519;
+  --role:#E9E2D3;--role-bg:#26231C;--role-hi:#D2B07A;--on-role:#15171D;--accent:#E9E2D3;--accent-ink:#15171D;
+  --side:#0B0C0F;--side-2:#1B1D23;
+  --office:#8FAEE6;--office-bg:#1C2535;--wfh:#6FC7B3;--wfh-bg:#16302B;--leave:#B9A2DE;--leave-bg:#261F33;--half:#E3B56A;--half-bg:#302612;--absent:#EE8C82;--absent-bg:#3A1D1A;--off-bg:#1F2026;
+  --shadow:0 1px 2px rgba(0,0,0,.35);--shadow-lg:0 24px 48px -24px rgba(0,0,0,.7);color-scheme:dark}
+body{font-family:var(--f-body);background:var(--bg);color:var(--ink);font-feature-settings:"cv11","ss01";letter-spacing:-.003em}
+h1,h2,h3{font-family:var(--f-display);font-weight:650;letter-spacing:-.018em}
+h2{font-size:17px}
+.eyebrow{font-size:10.5px;letter-spacing:.14em;color:var(--brass-ink);font-weight:600}
+.muted,.meta{color:var(--muted)}
+/* navigation rail */
+.side{background:var(--side);border-right:1px solid rgba(255,255,255,.04);gap:22px;padding-top:22px}
+.side-brand{padding:4px 12px 10px;border-bottom:1px solid rgba(255,255,255,.06);margin-bottom:2px}
+.side-brand .mark{background:linear-gradient(145deg,#D8BC86,#A8834B);color:#15171D;border-radius:9px;width:34px;height:34px;font-size:13px;letter-spacing:.04em}
+.bname{font-family:var(--f-display);font-weight:650;letter-spacing:-.01em;font-size:15.5px}
+.bsub{letter-spacing:.04em}
+.side .ngroup{font-size:10px;letter-spacing:.16em;font-weight:600;color:#6C707B;padding:0 12px 8px}
+.side nav{gap:20px}
+.side nav a{font-size:13.5px;font-weight:500;padding:8px 12px;border-radius:8px;color:#B9BCC4;gap:12px}
+.side nav a svg{opacity:.65;width:17px;height:17px}
+.side nav a:hover{background:rgba(255,255,255,.045);color:#fff}
+.side nav a[aria-current="page"]{background:rgba(255,255,255,.07);color:#fff;font-weight:600;box-shadow:inset 2px 0 0 var(--role-hi)}
+.side nav a[aria-current="page"] svg{color:var(--role-hi);opacity:1}
+.nbadge{background:var(--brass);color:#15171D;font-weight:700;font-family:var(--f-body)}
+.side-foot{border-top:1px solid rgba(255,255,255,.06)}
+.side-foot .me-chip .pill{background:rgba(201,166,107,.12);color:var(--role-hi)}
+.side-foot #acct button{background:transparent;border:1px solid rgba(255,255,255,.14);color:#D7D8DD;border-radius:8px;font-weight:500}
+.side-foot #acct button:hover{border-color:rgba(255,255,255,.3);color:#fff}
+/* top bar */
+.topbar{background:color-mix(in srgb, var(--bg) 88%, transparent);border-bottom:1px solid var(--line);padding-top:18px;padding-bottom:16px}
+.topbar h1{font-size:21px;font-weight:650}
+.tb-date{text-transform:uppercase;letter-spacing:.12em;font-size:10.5px;font-weight:600;color:var(--brass-ink)}
+.viewas{gap:4px}
+.viewas > span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.viewas button{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:8px;padding:5px 12px;font-weight:500}
+.viewas button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.quickpunch{background:var(--ink);color:var(--bg);border-radius:8px;padding:8px 16px;font-weight:600;letter-spacing:.01em;box-shadow:none}
+.quickpunch.in{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+/* surfaces */
+.content{gap:22px;padding-top:28px}
+.panel,.widget{border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--r)}
+.panel{padding:24px}
+.widget{padding:20px}
+.widget h3{font-size:14px;font-weight:650}
+.wlink{color:var(--brass-ink);font-weight:600;font-size:12px}
+.item{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.item:hover{border-color:color-mix(in srgb, var(--brass) 45%, var(--line));box-shadow:0 1px 0 color-mix(in srgb, var(--brass) 25%, transparent)}
+.stat{border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.stat b,.co .nums b,.nums4 .num b,.bal b{font-family:var(--f-display);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat span{font-size:11.5px}
+.co{border:1px solid var(--line);border-radius:12px}
+.empty{background:transparent;border:1px dashed color-mix(in srgb, var(--ink) 14%, transparent);color:var(--muted)}
+.todo{background:var(--sunk);border-left:2px solid var(--line)}
+.todo.red{border-left-color:var(--brass)}
+.banner{border-radius:10px;border:1px solid color-mix(in srgb, var(--half) 25%, var(--line));background:var(--half-bg)}
+.ann{border-left:2px solid var(--brass)}
+/* type: clock and figures */
+.clock{font-family:var(--f-display);font-weight:500;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.clock .sec{font-weight:400}
+.mono{font-variant-numeric:tabular-nums}
+/* controls */
+.btn{border-radius:8px;font-weight:500;border:1px solid var(--line);background:var(--surface);padding:8px 14px}
+.btn:hover{border-color:color-mix(in srgb, var(--ink) 30%, var(--line))}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+a.btn.primary{color:var(--bg)}
+.btn.good{background:var(--wfh);border-color:var(--wfh);color:#fff}
+.btn.sm{padding:5px 11px;font-size:12px}
+input,select,textarea{border-radius:8px;border:1px solid var(--line);background:var(--surface)}
+input:focus,select:focus,textarea:focus{border-color:var(--brass);box-shadow:0 0 0 3px var(--brass-soft)}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+label.f{font-size:11.5px;font-weight:600;letter-spacing:.02em}
+.seg{background:var(--sunk);border-radius:10px;border:1px solid var(--line)}
+.seg button[aria-pressed="true"]{color:var(--ink);box-shadow:0 1px 2px rgba(20,22,30,.08)}
+.chipbtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:500;border-radius:8px}
+.chipbtn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.punch{background:var(--ink);color:var(--bg);border-radius:12px;box-shadow:none;font-family:var(--f-display);font-weight:600;letter-spacing:-.01em}
+.punch .mono{color:color-mix(in srgb, var(--bg) 70%, transparent)}
+.punch.out{background:var(--surface);color:var(--ink);border:1px solid var(--ink)}
+.punch.out .mono{color:var(--muted)}
+.bar i,.krabar .bar i{background:var(--brass)}
+.day .n,.worked b,.hdate b,.bigscore b,td.mono,.hc{font-family:var(--f-display);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.day .h{font-family:var(--f-body)}
+.fig{font-family:var(--f-display);font-weight:600;font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap}
+.krabar{grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) auto}
+.bar{height:6px;background:var(--sunk)}
+.punch .mono{font-family:var(--f-body);font-size:12.5px;letter-spacing:.02em}
+.avatar-ph,.me-chip .avatar-ph{background:var(--brass-soft);color:var(--brass-ink)}
+/* status pills: quieter */
+.pill{font-weight:600;font-size:11.5px;padding:3px 10px;letter-spacing:.01em}
+.pill::before{width:6px;height:6px}
+.rolepill{background:var(--brass-soft);color:var(--brass-ink)}
+/* tables */
+.tbl-wrap{border:1px solid var(--line);border-radius:12px}
+th{background:var(--surface);color:var(--muted);font-size:10.5px;letter-spacing:.1em;font-weight:600;border-bottom:1px solid var(--line)}
+td{border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent)}
+tbody tr:hover td{background:color-mix(in srgb, var(--brass) 5%, var(--surface))}
+/* calendar */
+.day{border-radius:8px;background:var(--sunk)}
+.day.today{outline:1.5px solid var(--brass)}
+/* policies & directory cards */
+.pol-card,.pcard{border-radius:12px;border:1px solid var(--line);box-shadow:none}
+.pol-card:hover{border-color:var(--brass)}
+.pol-card .code{color:var(--brass-ink);letter-spacing:.1em}
+.tnode{border-radius:10px;border:1px solid var(--line)}
+.tnode.hit{border-color:var(--brass);background:var(--brass-soft)}
+/* phone tab bar */
+@media (max-width:900px){ .tabbar [aria-current="page"]{color:var(--brass-ink)} .topbar{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px} }
 </style>
 <script>
 (() => {
@@ -4238,7 +4367,7 @@ function renderHome(){
   // leave balance
   const ent = entitlement(S.uid), { used } = leaveUsed(S.uid);
   W.push(widget(`Leave balance · ${fyLabel(S.today)}`, h("div", { class:"stack", style:"gap:8px" },
-    ...Object.keys(ent).map(t => { const left = Math.max(0, ent[t] - (used[t] || 0)); return h("div", { class:"krabar" }, h("span", { text: ltShort(t) }), h("div", { class:"bar" }, h("i", { style:`width:${ent[t] ? left / ent[t] * 100 : 0}%;background:var(--leave)` })), h("span", { class:"mono", text:`${num1(left)}/${num1(ent[t])}` })); }),
+    ...Object.keys(ent).map(t => { const left = Math.max(0, ent[t] - (used[t] || 0)); return h("div", { class:"krabar" }, h("span", { text: ltShort(t) }), h("div", { class:"bar" }, h("i", { style:`width:${ent[t] ? left / ent[t] * 100 : 0}%;background:var(--brass, var(--leave))` })), h("span", { class:"fig", text:`${num1(left)} / ${num1(ent[t])}` })); }),
     h("a", { href:"#me", class:"wlink", text:"Apply for leave, WFH or short leave" })), { link:["#me", "Apply"] }));
   // holidays
   const hols = [...(P.holidays || []).map(x => ({ ...x, k:"Holiday" })), ...approved(S.root, S.dec).filter(r => r.kind === "optional").map(r => ({ d:r.from, n:r.name, k:"Your optional holiday" }))].filter(x => x.d >= S.today).sort((a, b) => a.d.localeCompare(b.d)).slice(0, 4);
