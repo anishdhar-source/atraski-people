@@ -852,6 +852,8 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     </div>
   </section>
 
+  <div class="banner" id="onbGate" hidden style="margin-bottom:16px;border-left:4px solid var(--brass, #b08a4a)"><div><strong>Welcome to Atraski People.</strong> Before you start, please fill in your onboarding details and submit them. Punch-in, leave and the rest of the portal open as soon as you submit. HR will then check and verify them.</div></div>
+
   <!-- HOME -->
   <section id="v-home" class="stack" hidden>
     <div class="row between"><div><span class="eyebrow" id="hmDate"></span><h2 class="hello" id="hmHello">Hello</h2></div><div class="row" id="hmQuick"></div></div>
@@ -2492,6 +2494,8 @@ const OB_HRLABEL = { curCity:"Current city", curState:"Current state", curPin:"C
   emName:"Emergency contact", emRelation:"Emergency contact's relationship", emPhone:"Emergency contact's phone", aadhaar4:"Aadhaar", prevFrom:"Previous job from", prevTo:"Previous job to", prevCo:"Last company", prevRole:"Last designation" };
 const OB_ST = { draft:["Draft","c-pending"], submitted:["Submitted · waiting for HR","c-office"], returned:["Sent back for changes","c-absent"], verified:["Verified by HR","c-approved"] };
 const myOnb = () => (canCirculate() ? S.onb[S.uid] : S.myOnb) || null;
+// Onboarding comes first: until someone has submitted their details, the portal only opens My onboarding and Policies.
+const mustOnboard = () => !!(S.uid && S.onbLoaded && !S.owner && !S.deptAdmin && !S.viewAs.role && !S.readOnly && !(S.ppl[S.uid] && S.ppl[S.uid].exited) && !["submitted","verified"].includes((myOnb() || {}).status));
 function obSkip(k, f){ if (/^perm/.test(k) && f.sameAddr) return true; if (/^prev/.test(k) && f.firstJob) return true; return false; }
 function obCheck(f){
   const err = {};
@@ -3376,6 +3380,7 @@ function takeSelfie(){
 }
 function punch(){
   if (!db || !S.uid || S.busy) return;
+  if (mustOnboard()) { toast("Finish your onboarding details first. Punch-in opens once they're submitted."); location.hash = "#onboard"; return; }
   const opening0 = !(S.cur && S.cur.days && S.cur.days[S.today.slice(8)] && S.cur.days[S.today.slice(8)].s.some(x => !x.o));
   if (!S.punchChecked && (P.geo || "record") !== "off") {
     S.busy = true; renderMe(); toast("Checking your location…");
@@ -4557,7 +4562,7 @@ function renderTopbar(){
   $("#tbDate").textContent = new Date().toLocaleDateString("en-IN", { weekday:"long", day:"numeric", month:"long" });
   const qp = $("#quickPunch"), r = (location.hash || "#home").slice(1);
   const rec = S.cur && S.cur.days && S.cur.days[S.today.slice(8)], sess = (rec && rec.s) || [], open = sess.find(x => !x.o);
-  qp.hidden = !S.uid || S.deptAdmin || r === "me" || r === "home" || r === "" || (!open && !!offReason(S.today) && !sess.length);
+  qp.hidden = !S.uid || S.deptAdmin || mustOnboard() || r === "me" || r === "home" || r === "" || (!open && !!offReason(S.today) && !sess.length);
   if (qp.hidden) return;
   qp.disabled = !(S.ready && S.rootExists && !S.readOnly && !missedLive() && !S.busy);
   qp.classList.toggle("in", !!open);
@@ -4575,6 +4580,8 @@ function route(){
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
+  if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
+  $("#onbGate").hidden = !mustOnboard();
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
@@ -4648,8 +4655,8 @@ async function init(){
     else db.doc(`pay/${S.uid}`).onSnapshot(s => { S.myPay = S.payOn ? (s.data() || null) : null; renderPayslips(); renderHome(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
     else db.doc(`hrdocs/${S.uid}`).onSnapshot(s => { S.myDocs = s.data() || null; renderMyDocs(); }, () => {});
-    if (canCirculate()) db.collection("onboard").onSnapshot(qs => { S.onb = {}; for (const d of qs.docs) S.onb[d.id] = d.data(); renderHrDocs(); renderPeople(); renderOnboard(); renderInbox(); navBadges(); }, () => {});
-    else db.doc(`onboard/${S.uid}`).onSnapshot(s => { S.myOnb = s.data() || null; renderOnboard(); renderHome(); navBadges(); }, () => {});
+    if (canCirculate()) db.collection("onboard").onSnapshot(qs => { const was = mustOnboard(); S.onb = {}; for (const d of qs.docs) S.onb[d.id] = d.data(); S.onbLoaded = true; if (was !== mustOnboard() || mustOnboard()) route(); renderHrDocs(); renderPeople(); renderOnboard(); renderInbox(); navBadges(); }, () => {});
+    else db.doc(`onboard/${S.uid}`).onSnapshot(s => { const was = mustOnboard(); S.myOnb = s.data() || null; S.onbLoaded = true; if (was !== mustOnboard() || mustOnboard()) route(); renderOnboard(); renderHome(); navBadges(); }, () => {});
     subCur();
   }
   if (S.admin || S.finance) db.collection("finance").onSnapshot(qs => { S.finDec = {}; for (const d of qs.docs) S.finDec[d.id] = d.data(); renderAll(); }, () => {});
