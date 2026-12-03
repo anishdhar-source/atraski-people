@@ -13,3 +13,6 @@
 
 -- admin_expenses_register (applied 3 Dec 2026): adminexp/<YYYY-MM> readable and writable by owner, HR Admin (hr) and Finance (finance roles) only.
 --   can_read / can_write: when 'adminexp' then return l >= 4 or hr or fin;
+
+-- payouts_register (applied 3 Dec 2026): payouts/<YYYY-MM> and payouts/freelancers readable and writable by owner, HR Admin (hr) and Finance only.
+--   can_read / can_write: when 'payouts' then return l >= 4 or hr or fin;

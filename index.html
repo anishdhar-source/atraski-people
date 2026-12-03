@@ -680,6 +680,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="ng"><div class="ngroup">Admin</div>
         <a href="#life" data-route="life" data-icon="team" hidden>Hiring &amp; exits</a>
         <a href="#people" data-route="people" data-icon="idcard" hidden>Employee records</a>
+        <a href="#payouts" data-route="payouts" data-icon="wallet" hidden>Payouts</a>
         <a href="#adminexp" data-route="adminexp" data-icon="banknote" hidden>Admin expenses</a>
         <a href="#assets" data-route="assets" data-icon="banknote" hidden>Assets</a>
         <a href="#reports" data-route="reports" data-icon="book" hidden>Reports</a>
@@ -943,6 +944,48 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
 </section>
 
   <!-- ASSETS -->
+  <section id="v-payouts" class="stack" hidden>
+    <div class="panel stack">
+      <div class="row between"><div><span class="eyebrow">People not on payroll, and one-off payments</span><h2>Request a payout</h2></div>
+        <div class="row" id="poKindTabs"><button class="btn sm primary" type="button" data-kind="freelancer">Freelancer</button><button class="btn sm" type="button" data-kind="misc">Miscellaneous</button></div></div>
+      <div class="meta" id="poHint"></div>
+      <div class="fgrid">
+        <label class="f" id="poFlWrap">Freelancer<select id="poFl"></select></label>
+        <label class="f" id="poPtWrap" hidden>Payee type<select id="poPt"><option>Event / shoot crew</option><option>Model or creator</option><option>Individual vendor</option><option>Referral bonus</option><option value="employee">Employee one-off (bonus, award, festival)</option><option>Other</option></select></label>
+        <label class="f" id="poNameWrap" hidden>Payee name<input id="poName" placeholder="Full name"></label>
+        <label class="f" id="poEmpWrap" hidden>Employee<select id="poEmp"></select></label>
+        <label class="f">Client / project<input id="poClient" placeholder="e.g. Nykaa launch shoot"></label>
+        <label class="f">Work date or period<input id="poWhen" placeholder="e.g. 1–15 Dec 2026"></label>
+        <label class="f">Amount (₹)<input type="number" min="0" id="poAmt"></label>
+        <label class="f">TDS deducted (₹, if any)<input type="number" min="0" id="poTds" placeholder="0"></label>
+        <label class="f">Pay in month<input type="month" id="poYM"></label>
+        <label class="f">Invoice link (Drive)<input id="poLink" placeholder="Paste a Drive link, or attach"></label>
+      </div>
+      <label class="f">Work done / reason<input id="poDesc" placeholder="e.g. 12 reels edited for At Buzz clients"></label>
+      <label class="row" id="poViaPrWrap" hidden style="gap:8px;font-size:13px"><input type="checkbox" id="poViaPr" style="width:auto" checked> Pay with salary (adds to this employee's pay run for that month)</label>
+      <div class="row"><button class="btn primary" id="poAdd" type="button">Send for CEO approval</button><label class="btn" id="poAttachWrap" style="cursor:pointer">Attach invoice<input type="file" id="poFile" accept="image/*,application/pdf" hidden></label><span class="muted" id="poFileName" style="font-size:12.5px"></span></div>
+    </div>
+    <div class="panel stack">
+      <div class="row between"><div><span class="eyebrow">Request → CEO approves → Finance pays</span><h2>Payouts</h2></div>
+        <div class="row"><input type="month" id="poMonth" aria-label="Month" style="width:auto"><select id="poKindF" aria-label="Type" style="width:auto"><option value="">All types</option><option value="freelancer">Freelancers</option><option value="misc">Miscellaneous</option></select><button class="btn sm" id="poCsv" type="button">Download CSV</button></div></div>
+      <div class="row" id="poTotals"></div>
+      <div class="list" id="poList"></div>
+    </div>
+    <div class="panel stack">
+      <div class="row between"><div><span class="eyebrow">Freelancer directory</span><h2>Freelancers</h2></div><span class="meta" id="poFlCount"></span></div>
+      <div class="fgrid">
+        <label class="f">Name<input id="flName"></label>
+        <label class="f">Work<select id="flSkill"><option>Graphic designer</option><option>Video editor</option><option>Photographer / videographer</option><option>Content writer</option><option>Developer</option><option>Model / creator</option><option>Stylist / makeup</option><option>Other</option></select></label>
+        <label class="f">Phone<input id="flPhone"></label>
+        <label class="f">Email<input id="flEmail" type="email"></label>
+        <label class="f">Rate / terms<input id="flRate" placeholder="e.g. ₹800 per reel"></label>
+        <label class="f">Agreement link<input id="flDoc" placeholder="Drive link to the signed agreement"></label>
+      </div>
+      <div><button class="btn" id="flAdd" type="button">Add freelancer</button></div>
+      <div class="tbl-wrap"><table style="min-width:760px"><thead><tr><th>Freelancer</th><th>Work</th><th>Contact</th><th>Rate / terms</th><th>Agreement</th><th style="text-align:right">Paid this year</th><th></th></tr></thead><tbody id="flBody"></tbody></table></div>
+    </div>
+  </section>
+
   <section id="v-adminexp" class="stack" hidden>
     <div class="panel stack">
       <div><span class="eyebrow">Company spend · not employee claims</span><h2>Record an admin expense</h2></div>
@@ -2657,7 +2700,10 @@ async function pickAndUpload(onFile){
 }
 function exitOf(id){ return id === S.uid && !canCirculate() && !S.admin && !S.finance ? S.myExit : S.exits[id]; }
 const finalInFnf = (id, ym) => { const ex = S.exits[id]; return !!(ex && ex.stage !== "withdrawn" && ex.lwd && ymOf(ex.lwd) <= ym); };
-const payIds = () => teamIds().filter(id => !finalInFnf(id, S.prYM));
+// Pay run: current staff, plus anyone who left during or after this pay month (paid up to their last day from attendance), except
+// where the exit workflow's F&F settles that month.
+const payIds = () => Object.keys(S.team).filter(id => { const p = S.ppl[id]; if (p && p.shared) return false; if (p && p.exited && !(p.exitedOn && ymOf(p.exitedOn) >= S.prYM)) return false; return !finalInFnf(id, S.prYM); })
+  .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
 function probEndOfP(id){ const p = person(id), j = joinOf(id); if (etypeOf(id) !== "employee" || !j || p.confirmed) return null; return p.probEnd || addMonthsD(j, Number(P.probMonths)); }
 function noticeFor(id, on){
   const p = person(id), j = joinOf(id); if (p.notice) return Number(p.notice);
@@ -2736,10 +2782,26 @@ function candCard(c){
   if (["invited","returned","declined"].includes(c.stage)) card.append(h("div", { class:"lrow" }, h("button", { class:"btn sm bad", type:"button", onclick: async () => { if (!confirm(`Remove ${c.name}? Their private link stops working. Files already in Drive stay there.`)) return; try { await enqueue(() => db.doc(`cand/${c.cid}`).delete()); toast("Removed"); } catch { toast("Couldn't remove."); } }, text:"Remove" })));
   return card;
 }
+// Exit-month salary from punch-in data, worked out the same way as the pay run: salary ÷ pay basis × days paid up to the last
+// working day, where days paid = working days to the last day − LOP (absence, LWP, uncovered short days) in that stretch.
+S.fnfAtt = {};
+function fnfSalary(id, ex, gross){
+  const ym = ex.lwd.slice(0, 7), dim = daysIn(ym), d = +ex.lwd.slice(8), key = id + "|" + ym;
+  if (!(key in S.fnfAtt)) { S.fnfAtt[key] = undefined; db.doc(`att/${id}/months/${ym}`).get().then(sn => { S.fnfAtt[key] = sn.data() || null; if (S.fnfDraft && S.fnfDraft[id] && S.fnfDraft[id].auto) S.fnfDraft[id] = null; renderLife(); }).catch(() => { S.fnfAtt[key] = null; }); }
+  const doc = S.fnfAtt[key];
+  if (doc === undefined) return { line:[`Salary for ${ymLabel(ym)} (loading attendance…)`, Math.round(gross * d / dim)], note:"" };
+  const s = summarize(ym, doc, id), upto = s.days.filter(e => e.ds <= ex.lwd), work = upto.filter(e => !e.off).length;
+  const lop = Math.round(upto.reduce((a, e) => a + (e.lwp || 0), 0) * 10) / 10, missed = upto.filter(e => e.code === "missed").length;
+  const cal = P.payBasis === "calendar", basis = cal ? dim : s.working, paid = Math.max(0, (cal ? d : work) - lop);
+  const amt = basis ? Math.round(gross / basis * paid) : 0;
+  return { line:[`Salary for ${ymLabel(ym)} from attendance: ${num1(paid)} paid of ${basis} ${cal ? "calendar" : "working"} days (${cal ? d + " days" : work + " working days"} to ${dLabel(ex.lwd)}${lop ? `, ${num1(lop)} LOP` : ""})`, amt],
+    note: missed ? `${missed} missed punch${missed === 1 ? "" : "es"} before the last day count as LOP until regularised.` : "" };
+}
 function fnfSuggest(id, ex){
-  const ym = ex.lwd.slice(0, 7), dim = daysIn(ym), d = +ex.lwd.slice(8);
+  const ym = ex.lwd.slice(0, 7);
   const pay = S.pay[id] || {}, gross = salaryFor(pay, ym), u = person(id), basic = Number(u.basic) || Math.round(gross * .5);   // salary as revised for the exit month
-  const earn = [[`Salary for ${d} day${d === 1 ? "" : "s"} of ${ymLabel(ym)} (gross ÷ ${dim} × ${d})`, Math.round(gross * d / dim)]];
+  const sal = fnfSalary(id, ex, gross);
+  const earn = [sal.line];
   { const el = leaveLeft(id).el; if (el > 0) earn.push([`EL encashment: ${num1(el)} days × basic ÷ 30`, Math.round(el * basic / 30)]); }
   const ready = tripsOf(id).filter(t => tripState(id, t).k === "ready").reduce((a, t) => a + claimTotal(t), 0); if (ready) earn.push(["Approved travel claims (ATR-HR-08)", ready]);
   const yrs = joinOf(id) ? Math.floor(monthsBetween(joinOf(id), ex.lwd) / 12) : 0; if (yrs >= 5) earn.push([`Gratuity: 15/26 × basic × ${yrs} years`, Math.round(15 / 26 * basic * yrs)]);
@@ -2749,14 +2811,14 @@ function fnfSuggest(id, ex){
   for (const [lid, l] of Object.entries(((S.loanAct[id] || {}).items) || {})) { const b = loanBal(l); if (b > 0) less.push([`Outstanding ${l.label || (l.kind === "advance" ? "salary advance" : "loan")} (${inr(l.amount)})`, b]); }
   if (hv.h5 && hv.h5.amounts) { if (hv.h5.amounts.advances) less.push(["Advances (ATR-HR-09)", hv.h5.amounts.advances]); if (hv.h5.amounts.other) less.push(["Other recoveries", hv.h5.amounts.other]); if (hv.h5.amounts.assets) less.push(["Unreturned assets (ATR-HR-07)", hv.h5.amounts.assets]); }
   if (hv.h4 && hv.h4.amounts && hv.h4.amounts.assets && !(hv.h5 && hv.h5.amounts && hv.h5.amounts.assets)) less.push(["Unreturned assets (ATR-HR-07)", hv.h4.amounts.assets]);
-  return { earn, less };
+  return { earn, less, note: sal.note, auto: true };
 }
 function fnfEditor(id, ex){
   S.fnfDraft = S.fnfDraft || {}; const dr = S.fnfDraft[id] = S.fnfDraft[id] || fnfSuggest(id, ex);
   const tot = l => l.reduce((a, x) => a + (Number(x[1]) || 0), 0);
   const host = h("div", { class:"stack", style:"gap:8px" });
-  const draw = () => host.replaceChildren(...["earn", "less"].flatMap(k => [h("div", { class:"meta", style:"font-weight:700", text: k === "earn" ? "Earnings" : "Less: recoveries (notice shortfall = unserved days × gross ÷ 30)" }),
-      h("div", { class:"fnfgrid" }, ...dr[k].flatMap((ln, i) => [h("input", { value: ln[0], oninput: e => { ln[0] = e.target.value; } }), h("input", { type:"number", value: ln[1], oninput: e => { ln[1] = Number(e.target.value) || 0; total.textContent = `Net ${inr(tot(dr.earn) - tot(dr.less))}`; } }), h("button", { class:"btn sm", type:"button", "aria-label":"Remove line", onclick: () => { dr[k].splice(i, 1); draw(); }, text:"×" })])),
+  const draw = () => host.replaceChildren(...(dr.note ? [h("div", { class:"flag red", text: dr.note })] : []), ...["earn", "less"].flatMap(k => [h("div", { class:"meta", style:"font-weight:700", text: k === "earn" ? "Earnings" : "Less: recoveries (notice shortfall = unserved days × gross ÷ 30)" }),
+      h("div", { class:"fnfgrid" }, ...dr[k].flatMap((ln, i) => [h("input", { value: ln[0], oninput: e => { ln[0] = e.target.value; dr.auto = false; } }), h("input", { type:"number", value: ln[1], oninput: e => { ln[1] = Number(e.target.value) || 0; dr.auto = false; total.textContent = `Net ${inr(tot(dr.earn) - tot(dr.less))}`; } }), h("button", { class:"btn sm", type:"button", "aria-label":"Remove line", onclick: () => { dr[k].splice(i, 1); draw(); }, text:"×" })])),
       h("div", null, h("button", { class:"btn sm", type:"button", onclick: () => { dr[k].push(["", 0]); draw(); }, text:"+ Add line" }))]),
     h("div", { class:"lrow" }, total, busyBtn("f_" + id, "Approve F&F statement", () => srv({ op:"fnf", uid:id, earn: dr.earn, less: dr.less }, r => `F&F approved: net ${inr(r.net)}. Statement emailed.`, "f_" + id), "primary"), h("button", { class:"btn sm", type:"button", onclick: () => { S.fnfDraft[id] = fnfSuggest(id, ex); renderLife(); }, text:"Recalculate" })));
   const total = h("b", { text:`Net ${inr(tot(dr.earn) - tot(dr.less))}` });
@@ -3046,6 +3108,120 @@ function renderAdminExp(){
     h("td", { class:"mono", style:"text-align:right", text: inr(x.amt) }),
     h("td", null, h("button", { class:"btn sm bad", type:"button", "aria-label":"Remove", onclick: () => delAdminExp(ym, x.id), text:"✕" }))))
     : [h("tr", null, h("td", { colspan:"9", class:"muted", text:`No admin expenses recorded for ${ymLabel(ym)}${of ? " in this office" : ""}.` }))]));
+}
+// =====================================================================================
+// PAYOUTS (payouts/<YYYY-MM> · items:{ id:{ kind:"freelancer"|"misc", fl, name, ptype, emp, viaPr, client, when, desc, amt, tds, link, bill, by, at, st, ceo:{s,at,by,note}, paid:{on,mode,ref,by,at} } }
+//          payouts/freelancers · items:{ fid:{ name, skill, phone, email, rate, doc, at, off } })
+// Freelancers and one-off payments outside payroll. HR Admin / Finance Admin / CEO raise them, the CEO approves, Finance pays.
+// An employee one-off marked "pay with salary" is added to that employee's pay run instead of being paid separately.
+// =====================================================================================
+Object.assign(S, { payouts:{}, poKind:"freelancer", poFile:null });
+const PO_ST = { pending:["Waiting for CEO","c-pending"], approved:["Approved · to pay","c-office"], rejected:["Rejected","c-rejected"], paid:["Paid","c-approved"], payrun:["Approved · in pay run","c-approved"] };
+const flList = () => Object.entries(((S.payouts.freelancers || {}).items) || {}).filter(([, f]) => !f.off).sort((a, b) => a[1].name.localeCompare(b[1].name));
+const poRows = ym => Object.entries((S.payouts[ym] || {}).items || {}).filter(([, x]) => !x.deleted).map(([id, x]) => ({ id, ym, ...x }));
+const poAllRows = () => Object.keys(S.payouts).filter(k => /^\d{4}-\d{2}$/.test(k)).flatMap(poRows);
+const poState = x => x.st === "rejected" ? "rejected" : x.paid ? "paid" : x.st === "approved" ? (x.viaPr ? "payrun" : "approved") : "pending";
+const poPayee = x => x.kind === "freelancer" ? ((((S.payouts.freelancers || {}).items || {})[x.fl] || {}).name || x.name || "Freelancer") : x.emp ? nameOf(x.emp) : x.name;
+const poNet = x => Math.max(0, (Number(x.amt) || 0) - (Number(x.tds) || 0));
+// approved "pay with salary" one-offs for an employee in a pay month (read by the pay run)
+const poForPay = (id, ym) => poRows(ym).filter(x => x.emp === id && x.viaPr && x.st === "approved");
+async function savePo(ym, id, patch){ return upsert(`payouts/${ym}`, { items: { [id]: patch } }, !!S.payouts[ym]); }
+async function addPayout(){
+  const v = k => $(k).value.trim(), kind = S.poKind, ym = v("#poYM") || ymOf(S.today), amt = Math.round(Number(v("#poAmt")) || 0), tds = Math.round(Number(v("#poTds")) || 0);
+  const pt = $("#poPt").value, isEmp = kind === "misc" && pt === "employee";
+  if (kind === "freelancer" && !$("#poFl").value) { toast("Pick the freelancer, or add them to the directory below first."); return; }
+  if (kind === "misc" && !isEmp && !v("#poName")) { toast("Add the payee's name."); return; }
+  if (isEmp && !$("#poEmp").value) { toast("Pick the employee."); return; }
+  if (!amt) { toast("Enter the amount."); return; }
+  if (tds > amt) { toast("TDS can't be more than the amount."); return; }
+  if (!v("#poDesc")) { toast("Say what the payment is for."); return; }
+  const it = { kind, client: v("#poClient").slice(0, 80), when: v("#poWhen").slice(0, 60), desc: v("#poDesc").slice(0, 300), amt, tds, link: v("#poLink").slice(0, 300), bill: S.poFile || null, by: S.uid, at: Date.now(), st: S.owner ? "approved" : "pending",
+    ...(S.owner ? { ceo: { s:"approved", at: Date.now(), by: S.uid } } : {}),
+    ...(kind === "freelancer" ? { fl: $("#poFl").value, name: (((S.payouts.freelancers || {}).items || {})[$("#poFl").value] || {}).name || "" } : { ptype: isEmp ? "Employee one-off" : pt, ...(isEmp ? { emp: $("#poEmp").value, viaPr: $("#poViaPr").checked } : { name: v("#poName").slice(0, 80) }) }) };
+  try { await savePo(ym, newId(), it); ["#poClient","#poWhen","#poAmt","#poTds","#poLink","#poDesc","#poName"].forEach(k => $(k).value = ""); S.poFile = null; $("#poFileName").textContent = "";
+    $("#poMonth").value = ym; if (document.activeElement) document.activeElement.blur(); toast(S.owner ? "Payout added and approved" : "Sent to the CEO for approval"); setTimeout(renderPayouts, 300); }
+  catch { toast("Couldn't save the payout."); }
+}
+async function decidePo(x, s, note){
+  if (!S.owner) return;
+  try { await savePo(x.ym, x.id, { st: s, ceo: { s, at: Date.now(), by: S.uid, ...(note ? { note: String(note).slice(0, 200) } : {}) } }); toast(s === "approved" ? (x.viaPr ? "Approved · added to the pay run" : "Approved · Finance can pay it") : "Rejected"); setTimeout(renderPayouts, 300); }
+  catch { toast("Couldn't save."); }
+}
+async function payPo(x, on, mode, ref){
+  if (!on) { toast("Pick the payment date."); return; }
+  try { await savePo(x.ym, x.id, { paid: { on, mode, ref: String(ref || "").slice(0, 60), by: S.uid, at: Date.now() } }); toast(`Marked paid · ${inr(poNet(x))}`); setTimeout(renderPayouts, 300); }
+  catch { toast("Couldn't save."); }
+}
+async function addFreelancer(){
+  const v = k => $(k).value.trim();
+  if (!v("#flName")) { toast("Add the freelancer's name."); return; }
+  const f = { name: v("#flName").slice(0, 80), skill: $("#flSkill").value, phone: v("#flPhone").slice(0, 20), email: v("#flEmail").slice(0, 80), rate: v("#flRate").slice(0, 80), doc: v("#flDoc").slice(0, 300), at: Date.now(), by: S.uid };
+  const fid = "f" + newId();
+  try { await upsert("payouts/freelancers", { items: { [fid]: f } }, !!S.payouts.freelancers); ["#flName","#flPhone","#flEmail","#flRate","#flDoc"].forEach(k => $(k).value = ""); if (document.activeElement) document.activeElement.blur(); toast(`${f.name} added`); setTimeout(() => { renderPayouts(); $("#poFl").value = fid; }, 300); }
+  catch { toast("Couldn't add the freelancer."); }
+}
+function poFormMode(){
+  const k = S.poKind, emp = k === "misc" && $("#poPt").value === "employee";
+  $("#poKindTabs").querySelectorAll("button").forEach(b => b.className = "btn sm" + (b.dataset.kind === k ? " primary" : ""));
+  $("#poFlWrap").hidden = k !== "freelancer"; $("#poPtWrap").hidden = k !== "misc"; $("#poNameWrap").hidden = k !== "misc" || emp; $("#poEmpWrap").hidden = !emp; $("#poViaPrWrap").hidden = !emp;
+  $("#poHint").textContent = k === "freelancer" ? "For freelancers working on Atraski or client projects. Add them once to the directory below, then raise each payment against their invoice." :
+    emp ? "A one-off for an employee (bonus, award, festival payment). Tick \"Pay with salary\" to add it to their pay run; otherwise Finance pays it separately." : "One-off payments to people outside payroll: event or shoot crew, models, individual vendors, referral bonuses.";
+  $("#poAdd").textContent = S.owner ? "Add payout" : "Send for CEO approval";
+}
+function renderPayouts(){
+  const v = $("#v-payouts"); if (!v || v.hidden) return;
+  if (v.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest(".fgrid")) return;
+  const fl = flList(), cur = $("#poFl").value;
+  $("#poFl").replaceChildren(h("option", { value:"", text: fl.length ? "Pick a freelancer" : "Add one to the directory below first" }), ...fl.map(([fid, f]) => h("option", { value:fid, text:`${f.name} · ${f.skill}` }))); if (cur) $("#poFl").value = cur;
+  if (!$("#poEmp").options.length) $("#poEmp").replaceChildren(h("option", { value:"", text:"Pick an employee" }), ...teamIds().filter(id => !/^s_/.test(id)).map(id => h("option", { value:id, text: nameOf(id) })));
+  if (!$("#poYM").value) $("#poYM").value = ymOf(S.today);
+  if (!$("#poMonth").value) $("#poMonth").value = ymOf(S.today);
+  $("#poAttachWrap").hidden = !assets;
+  poFormMode();
+  const ym = $("#poMonth").value, kf = $("#poKindF").value, rows = poRows(ym).filter(x => !kf || x.kind === kf).sort((a, b) => b.at - a.at);
+  const sum = st => rows.filter(x => poState(x) === st).reduce((a, x) => a + poNet(x), 0);
+  $("#poTotals").replaceChildren(h("span", { class:"pill c-pending", text:`Waiting for CEO ${inr(sum("pending"))}` }), h("span", { class:"pill c-office", text:`Approved, to pay ${inr(sum("approved"))}` }),
+    h("span", { class:"pill c-approved", text:`Paid ${inr(sum("paid"))}` }), h("span", { class:"pill", text:`Via pay run ${inr(sum("payrun"))}` }), h("span", { class:"pill", text:`TDS ${inr(rows.filter(x => poState(x) !== "rejected").reduce((a, x) => a + (Number(x.tds) || 0), 0))}` }));
+  $("#poList").replaceChildren(...(rows.length ? rows.map(x => {
+    const st = poState(x), acts = [];
+    if (st === "pending" && S.owner) { const why = h("input", { placeholder:"Reason (if rejecting)", style:"width:180px;flex:none;font-size:12px;padding:6px 9px" });
+      acts.push(h("button", { class:"btn sm good", type:"button", onclick: () => decidePo(x, "approved"), text:`Approve ${inr(poNet(x))}` }), why, h("button", { class:"btn sm bad", type:"button", onclick: () => { if (!why.value.trim()) { toast("Add a reason."); why.focus(); return; } decidePo(x, "rejected", why.value.trim()); }, text:"Reject" })); }
+    if (st === "approved" && (S.finance || S.owner)) { const d = h("input", { type:"date", value:S.today, style:"width:auto;padding:5px 8px;font-size:12px" }), m = h("select", { style:"width:auto;padding:5px 8px;font-size:12px" }, ...["Bank transfer","UPI","Cheque","Cash"].map(o => h("option", { text:o }))), r = h("input", { placeholder:"UTR / reference", style:"width:150px;flex:none;font-size:12px;padding:6px 9px" });
+      acts.push(d, m, r, h("button", { class:"btn sm good", type:"button", onclick: () => payPo(x, d.value, m.value, r.value), text:"Mark paid" })); }
+    if (st === "pending" && (x.by === S.uid || S.owner)) acts.push(h("button", { class:"btn sm", type:"button", onclick: async () => { if (!confirm("Withdraw this payout request?")) return; try { await savePo(x.ym, x.id, { deleted: true, delBy: S.uid, delAt: Date.now() }); setTimeout(renderPayouts, 300); } catch { toast("Couldn't remove it."); } }, text:"Withdraw" }));
+    return h("div", { class:"item", style:"align-items:flex-start" },
+      h("div", { style:"flex:1;min-width:0" },
+        h("div", { style:"font-weight:600" }, `${poPayee(x)} · `, h("span", { class:"muted", style:"font-weight:500", text: x.kind === "freelancer" ? "Freelancer" : x.ptype || "Miscellaneous" })),
+        h("div", { class:"meta", text: [x.desc, x.client, x.when].filter(Boolean).join(" · ") }),
+        h("div", { class:"meta" }, `${inr(x.amt)}${x.tds ? ` − TDS ${inr(x.tds)} = ${inr(poNet(x))}` : ""} · raised by ${x.by === S.uid ? "you" : nameOf(x.by)} ${dLabel(ymd(new Date(x.at)))}`,
+          x.bill ? h("a", { href:x.bill.url, target:"_blank", rel:"noopener", style:"margin-left:8px", text:"Invoice" }) : x.link ? h("a", { href:x.link, target:"_blank", rel:"noopener", style:"margin-left:8px", text:"Invoice link" }) : h("span", { class:"flag red", style:"margin-left:8px", text: x.emp ? "No invoice needed" : "No invoice" })),
+        x.ceo && x.ceo.note ? h("div", { class:"meta", text:`CEO: ${x.ceo.note}` }) : null,
+        x.paid ? h("div", { class:"meta", text:`Paid ${dLabel(x.paid.on)} · ${x.paid.mode}${x.paid.ref ? " · " + x.paid.ref : ""}` }) : null),
+      h("div", { class:"stack", style:"gap:6px;justify-items:end" }, h("span", { class:"pill " + PO_ST[st][1], text: PO_ST[st][0] }), acts.length ? h("div", { class:"row", style:"justify-content:flex-end" }, ...acts) : null));
+  }) : [h("div", { class:"empty", text:`No payouts for ${ymLabel(ym)}.` })]));
+  const yr = S.today.slice(0, 4), paidBy = {};
+  for (const x of poAllRows()) if (x.kind === "freelancer" && x.paid && (x.paid.on || "").startsWith(yr)) paidBy[x.fl] = (paidBy[x.fl] || 0) + poNet(x);
+  $("#poFlCount").textContent = fl.length === 1 ? "1 freelancer" : `${fl.length} freelancers`;
+  $("#flBody").replaceChildren(...(fl.length ? fl.map(([fid, f]) => h("tr", null, h("td", null, h("b", { text:f.name })), h("td", { text:f.skill }), h("td", null, f.phone || "—", f.email ? h("div", { class:"meta", text:f.email }) : null), h("td", { text:f.rate || "—" }),
+    h("td", null, f.doc ? h("a", { href:f.doc, target:"_blank", rel:"noopener", text:"Agreement" }) : h("span", { class:"flag", text:"No agreement" })), h("td", { class:"mono", style:"text-align:right", text: inr(paidBy[fid] || 0) }),
+    h("td", null, h("button", { class:"btn sm", type:"button", onclick: async () => { if (!confirm(`Remove ${f.name} from the directory? Past payouts stay.`)) return; try { await db.doc("payouts/freelancers").update({ items: { [fid]: { off: true } } }); setTimeout(renderPayouts, 300); } catch { toast("Couldn't remove."); } }, text:"Remove" }))))
+    : [h("tr", null, h("td", { colspan:"7", class:"muted", text:"No freelancers yet. Add the people you work with above." }))]));
+}
+async function downloadPayoutsCsv(){
+  if (!downloads) { toast("Downloads aren't available here."); return; }
+  const ym = $("#poMonth").value || ymOf(S.today), esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Type","Payee","Payee type","Client / project","Work period","Details","Amount (₹)","TDS (₹)","Net (₹)","Status","Paid on","Mode","Reference","Invoice","Raised by"].map(esc).join(",")];
+  for (const x of poRows(ym)) rows.push([x.kind === "freelancer" ? "Freelancer" : "Miscellaneous", poPayee(x), x.kind === "freelancer" ? "Freelancer" : x.ptype, x.client, x.when, x.desc, x.amt, x.tds || 0, poNet(x), PO_ST[poState(x)][0], x.paid ? x.paid.on : "", x.paid ? x.paid.mode : "", x.paid ? x.paid.ref : "", x.bill ? x.bill.url : x.link, nameOf(x.by)].map(esc).join(","));
+  try { await downloads.save({ filename: `atraski-payouts-${ym}.csv`, data: rows.join("\n") }); toast("Saved"); } catch (e) { if (e && e.code !== "declined") toast("Couldn't save the file."); }
+}
+function payoutInbox(){
+  const out = [];
+  for (const x of poAllRows()) {
+    const st = poState(x), base = { cat:"pay", id: x.by, at: x.at, sub: `${poPayee(x)} · ${x.desc}${x.client ? " · " + x.client : ""}`, link:"#payouts" };
+    if (st === "pending" && S.owner) out.push({ ...base, title:`Approve ${x.kind === "freelancer" ? "freelancer" : "one-off"} payout · ${inr(poNet(x))}`, acts:[["Approve", () => decidePo(x, "approved"), "good"], ["Open", () => { location.hash = "#payouts"; }, ""]] });
+    if (st === "approved" && S.finance && !S.owner) out.push({ ...base, title:`Pay ${inr(poNet(x))} · approved by CEO`, acts:[["Open payouts", () => { $("#poMonth").value = x.ym; location.hash = "#payouts"; }, "good"]] });
+  }
+  return out;
 }
 async function downloadAdminExpCsv(){
   if (!downloads) { toast("Downloads aren't available here."); return; }
@@ -3804,7 +3980,8 @@ function payRow(id){
   const recovery = Math.min(gross, (Number(row.recovery) || 0) + loanEmi);
   const trips = tripsForPay(id, ym), travel = trips.reduce((a, t) => a + claimTotal(t), 0);
   const reimb = Number(row.reimb) || 0, incentive = Number(row.incentive) || 0;
-  const total = gross - recovery + travel + reimb + incentive;
+  const pos = poForPay(id, ym), misc = pos.reduce((a, x) => a + poNet(x), 0);   // approved one-off payouts marked "pay with salary"
+  const total = gross - recovery + travel + reimb + incentive + misc;
   const checks = [];
   if (!salary) checks.push({ t:"No salary set", red:true });
   if (s.missed) checks.push({ t:`${s.missed} missed punch`, red:true });
@@ -3816,8 +3993,10 @@ function payRow(id){
   if (s.uwfh) checks.push({ t:`Unapproved WFH ×${s.uwfh}` });
   if (prejoin) checks.push({ t:`Joined ${dLong(j)} · ${prejoin} days before joining` });
   if (ym >= ymOf(S.today)) checks.push({ t:"Month not over yet", red:true });
+  if (misc) checks.push({ t:`Includes one-off payout ${inr(misc)}: ${pos.map(x => x.desc).join("; ").slice(0, 80)}` });
+  if (person(id).exited) checks.push({ t:`Left on ${dLong(person(id).exitedOn || "")} · paid up to then from attendance` });
   return { id, name: nameOf(id), code: person(id).code || "", dept: person(id).dept || "", pos: person(id).pos || "", etype: etypeOf(id), salary, basis, working: s.working, worked: s.worked, leave: s.leave, wfh: s.wfh, perDay,
-    lopAtt, adj, lop, paidDays: basis - lop, debitCl: s.debitCl, debitEl: s.debitEl, shortDays: s.debit, gross, recovery, loanEmi, emis, recoveryNote: [row.recoveryNote, ...emis.map(x => `${x.label} EMI ${inr(x.amt)}`)].filter(Boolean).join("; "), travel, tripIds: trips.map(t => t.tid), reimb, incentive, total,
+    lopAtt, adj, lop, paidDays: basis - lop, debitCl: s.debitCl, debitEl: s.debitEl, shortDays: s.debit, gross, recovery, loanEmi, emis, recoveryNote: [row.recoveryNote, ...emis.map(x => `${x.label} EMI ${inr(x.amt)}`)].filter(Boolean).join("; "), travel, tripIds: trips.map(t => t.tid), reimb, incentive, misc, total,
     cycle: pay.cycle || defaultCycle(id), status: row.status || "Pending", paidOn: row.paidOn || "", remarks: row.remarks || "", checks, locked:false };
 }
 async function savePrRow(id, patch){
@@ -3867,7 +4046,7 @@ function renderPayrun(){
   const sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
   const c10 = rows.filter(r => r.cycle === "10").reduce((a, r) => a + r.total, 0), c15 = rows.filter(r => r.cycle === "15").reduce((a, r) => a + r.total, 0);
   $("#prStats").replaceChildren(...[[rows.filter(r => r.salary).length, "People paid"],[inr(sum("salary")), "Monthly salaries"],[inr(sum("salary") - sum("gross")), "LOP deductions"],[inr(sum("travel") + sum("reimb")), "Reimbursements"],
-    [inr(sum("incentive")), "Incentives"],[inr(sum("recovery")), "Recoveries"],[inr(sum("total")), "Total payout"],[inr(c10), "Pay by 10th"],[inr(c15), "Pay by 15th"]].map(([v, l]) => h("div", { class:"stat" }, h("b", { text:v }), h("span", { text:l }))));
+    [inr(sum("incentive") + sum("misc")), "Incentives & one-offs"],[inr(sum("recovery")), "Recoveries"],[inr(sum("total")), "Total payout"],[inr(c10), "Pay by 10th"],[inr(c15), "Pay by 15th"]].map(([v, l]) => h("div", { class:"stat" }, h("b", { text:v }), h("span", { text:l }))));
   $("#prNote").replaceChildren(...(ym >= ymOf(S.today) ? [h("div", { class:"banner", text:`${ymLabel(ym)} isn't over yet, so days after today aren't counted. Run payroll for a month after it ends (1st–9th of the next month).` })] : []),
     ...(locked && S.prDoc.finOk === false ? [h("div", { class:"banner", text:"Locked without finance approval." })] : []), ...(locked ? [h("div", { class:"banner", style:"background:var(--wfh-bg)", text:`This pay run is locked and figures are frozen. ${S.payOn ? "Payslips are on, so each employee can see theirs." : "Payslips are off, so employees can't see them yet. Use the Payslips switch above when you're ready."} You can still update payment status and dates. Reopen it to change amounts.` })] : []));
   const num = (v, on, w, dis) => h("input", { type:"number", min:"0", value: v || "", disabled: dis, onchange: e => on(Number(e.target.value) || 0), style:`width:${w || 90}px;padding:5px 8px;font-size:12px` });
@@ -3899,7 +4078,7 @@ async function setPayStatus(r, status, paidOn){
 }
 // ---------- finance check of the pay run: paycheck/<ym> = { ym, rows:{id:{...}}, sig, sentAt, sentBy, fin:{ s: pending|approved|query, note, rowNotes, by, at } } ----------
 let unsubPc = null; S.pc = null;
-const PC_KEYS = ["salary","basis","working","lop","paidDays","gross","recovery","travel","reimb","incentive","total","cycle"];
+const PC_KEYS = ["salary","basis","working","lop","paidDays","gross","recovery","travel","reimb","incentive","misc","total","cycle"];
 function pcSig(rows){ const str = JSON.stringify(Object.keys(rows).sort().map(id => [id, ...PC_KEYS.map(k => rows[id][k] ?? "")])); let h1 = 5381; for (let i = 0; i < str.length; i++) h1 = ((h1 << 5) + h1 + str.charCodeAt(i)) | 0; return String(h1 >>> 0); }
 function pcRowsNow(){ const out = {}; for (const r of payIds().map(payRow).filter(r => r.salary)) { const { checks, locked, tripIds, ...rest } = r; out[r.id] = { ...Object.fromEntries(PC_KEYS.map(k => [k, rest[k]])), name: r.name, code: r.code, pos: r.pos, recoveryNote: r.recoveryNote, flags: checks.map(c => c.t) }; } return out; }
 function pcState(){
@@ -3964,7 +4143,7 @@ function renderPayCheck(){
   const note = h("input", { placeholder:"Overall note to the CEO (needed to send queries)", value: f.s === "query" ? f.note || "" : "", style:"flex:1;min-width:220px" });
   pan.replaceChildren(head(`Pay run · ${ymLabel(S.prYM)}`, h("div", { class:"row" }, h("input", { type:"month", value:S.prYM, onchange: e => { if (e.target.value) { S.prYM = e.target.value; S.pc = (S.pcAll || {})[S.prYM] || null; renderPayCheck(); } }, style:"width:auto" }), h("span", { class:"pill " + st.pill, text: st.label }))),
     h("p", { class:"muted", style:"margin:0;font-size:13px;max-width:85ch", text:`Sent by the CEO on ${dLong(ymd(new Date(pc.sentAt)))}. Check each row against attendance, leave and verified travel claims. You can't change figures here: approve, or add a comment on the rows that need fixing and send queries.` }),
-    h("div", { class:"stats" }, ...[[rows.length, "People"],[inr(sum("salary")), "Monthly salaries"],[inr(sum("salary") - sum("gross")), "LOP deductions"],[inr(sum("recovery")), "Recoveries"],[inr(sum("travel") + sum("reimb")), "Reimbursements"],[inr(sum("incentive")), "Incentives"],[inr(sum("total")), "Total payout"]]
+    h("div", { class:"stats" }, ...[[rows.length, "People"],[inr(sum("salary")), "Monthly salaries"],[inr(sum("salary") - sum("gross")), "LOP deductions"],[inr(sum("recovery")), "Recoveries"],[inr(sum("travel") + sum("reimb")), "Reimbursements"],[inr(sum("incentive") + sum("misc")), "Incentives & one-offs"],[inr(sum("total")), "Total payout"]]
       .map(([v, l]) => h("div", { class:"stat" }, h("b", { text: String(v) }), h("span", { text:l })))),
     h("div", { class:"tbl-wrap" }, h("table", { style:"min-width:1150px" },
       h("thead", null, h("tr", null, ...["Employee","Salary","Paid days","LOP","Gross","Recovery","Travel","Other reimb.","Incentive","Total","Cycle","Flags","Comment for CEO"].map(t => h("th", { text:t })))),
@@ -4431,8 +4610,8 @@ function lifeItems(){
   return items;
 }
 function inboxItems(){
-  if (!canSeeTeam() && !S.finance) return [];
-  const items = [...lifeItems()], role = effRole();
+  if (!canSeeTeam() && !S.finance && !S.hr) return [];
+  const items = [...lifeItems(), ...(canAdminExp() ? payoutInbox() : [])], role = effRole();
   if (S.finHead && !S.owner) for (const [ym, pc] of Object.entries(S.pcAll || {})) if (pc.sentAt && !(pc.fin && pc.fin.s === "approved"))
     items.push({ cat:"pay", id: pc.sentBy, at: pc.sentAt, title:`Pay run · ${ymLabel(ym)} · check before payment`, sub:`${Object.keys(pc.rows || {}).length} people · ${inr(Object.values(pc.rows || {}).reduce((a, r) => a + (Number(r.total) || 0), 0))} total payout${pc.fin && pc.fin.s === "query" ? " · your queries are with the CEO" : ""}`, acts:[["Open pay run check", () => { S.prYM = ym; S.pc = pc; location.hash = "#payrun"; renderPayCheck(); }, "good"]] });
   if (!canSeeTeam()) {
@@ -4679,7 +4858,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", payouts:"Payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -4711,14 +4890,14 @@ function route(){
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
-  if (canAdminExp()) allowed.push("adminexp");
+  if (canAdminExp()) allowed.push("payouts", "adminexp");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
   $("#onbGate").hidden = !mustOnboard();
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
-  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","payouts","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
@@ -4726,6 +4905,7 @@ function route(){
   if (r === "travel") renderTravel();
   if (r === "claims") renderClaims();
   if (r === "adminexp") renderAdminExp();
+  if (r === "payouts") renderPayouts();
   if (r === "perf") { renderPerf(); renderGoals(); renderFeedback(); renderCalib(); }
   if (r === "onboard") { S.obForm = false; renderOnboard(); renderMyLetters(); renderMyExit(); }
   if (r === "life") { refreshAccounts(true); renderLife(); }
@@ -4816,6 +4996,7 @@ async function init(){
     db.doc(`loanreq/${S.uid}`).onSnapshot(s => { S.myLoanReq = (s.data() && s.data().items) || {}; renderLoans(); }, () => {});
     db.doc(`loans/${S.uid}`).onSnapshot(s => { S.myLoanAct = (s.data() && s.data().items) || {}; renderLoans(); }, () => {});
   }
+  if (S.owner || S.hr || S.finance) db.collection("payouts").onSnapshot(qs => { S.payouts = {}; for (const d of qs.docs) S.payouts[d.id] = d.data(); renderPayouts(); if (S.owner) renderPayrun(); renderInbox(); navBadges(); }, () => {});
   if (S.owner || S.hr || S.finance) db.collection("adminexp").onSnapshot(qs => { S.adminExp = {}; for (const d of qs.docs) S.adminExp[d.id] = d.data(); renderAdminExp(); }, () => {});
   if (S.admin || S.finance) { db.doc("assetreg/main").onSnapshot(s => { S.assetReg = (s.data() && s.data().items) || {}; S.assetRegExists = s.exists; renderAssets(); renderLife(); }, () => {}); }
   if (S.admin) db.collection("assetack").onSnapshot(qs => { S.assetAck = {}; for (const d of qs.docs) S.assetAck[d.id] = d.data(); renderAssets(); }, () => {});
@@ -4865,6 +5046,10 @@ $("#trStart").value = addDays(S.today, 4); $("#trEnd").value = addDays(S.today, 
 $("#trSubmit").addEventListener("click", submitTrip);
 $("#exNew").addEventListener("click", newExpense);
 $("#axAdd").addEventListener("click", addAdminExp);
+$("#poAdd").addEventListener("click", addPayout); $("#flAdd").addEventListener("click", addFreelancer); $("#poCsv").addEventListener("click", downloadPayoutsCsv);
+$("#poKindTabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.poKind = b.dataset.kind; poFormMode(); });
+$("#poPt").addEventListener("change", poFormMode); $("#poMonth").addEventListener("change", renderPayouts); $("#poKindF").addEventListener("change", renderPayouts);
+$("#poFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f || !assets) return; try { toast("Uploading…"); const r = await assets.upload(f); S.poFile = { id: r.id, url: r.url, name: f.name.slice(0, 60) }; $("#poFileName").textContent = f.name; toast("Invoice attached"); } catch { toast("Couldn't upload. Paste a Drive link instead."); } e.target.value = ""; });
 $("#axCsv").addEventListener("click", downloadAdminExpCsv);
 $("#axMonth").addEventListener("change", renderAdminExp); $("#axOfficeF").addEventListener("change", renderAdminExp);
 $("#axFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f || !assets) return; try { toast("Uploading…"); const r = await assets.upload(f); S.axFile = { id: r.id, url: r.url, name: f.name.slice(0, 60) }; $("#axFileName").textContent = f.name; toast("Bill attached"); } catch { toast("Couldn't upload. Paste a Drive link instead."); } e.target.value = ""; });
