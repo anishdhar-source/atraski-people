@@ -677,15 +677,17 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <a href="#directory" data-route="directory" data-icon="directory">People directory</a>
         <a href="#engage" data-route="engage" data-icon="team">Kudos &amp; polls</a>
         <a href="#docs" data-route="docs" data-icon="book">Policies &amp; documents</a></div>
+      <div class="ng"><div class="ngroup">Payments</div>
+        <a href="#payrun" data-route="payrun" data-icon="banknote" hidden>Pay run</a>
+        <a href="#freelancers" data-route="freelancers" data-icon="wallet" hidden>Freelancer payouts</a>
+        <a href="#miscpay" data-route="miscpay" data-icon="wallet" hidden>Miscellaneous payouts</a>
+        <a href="#adminexp" data-route="adminexp" data-icon="banknote" hidden>Admin expenses</a></div>
       <div class="ng"><div class="ngroup">Admin</div>
         <a href="#life" data-route="life" data-icon="team" hidden>Hiring &amp; exits</a>
         <a href="#people" data-route="people" data-icon="idcard" hidden>Employee records</a>
-        <a href="#payouts" data-route="payouts" data-icon="wallet" hidden>Payouts</a>
-        <a href="#adminexp" data-route="adminexp" data-icon="banknote" hidden>Admin expenses</a>
         <a href="#assets" data-route="assets" data-icon="banknote" hidden>Assets</a>
         <a href="#reports" data-route="reports" data-icon="book" hidden>Reports</a>
         <a href="#org" data-route="org" data-icon="org" hidden>Structure</a>
-        <a href="#payrun" data-route="payrun" data-icon="banknote" hidden>Pay run</a>
         <a href="#policy" data-route="policy" data-icon="sliders" hidden>Policy settings</a></div>
     </nav>
     <div class="side-foot top"><div class="me-chip" id="meChip"></div></div>
@@ -947,7 +949,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
   <section id="v-payouts" class="stack" hidden>
     <div class="panel stack">
       <div class="row between"><div><span class="eyebrow">People not on payroll, and one-off payments</span><h2>Request a payout</h2></div>
-        <div class="row" id="poKindTabs"><button class="btn sm primary" type="button" data-kind="freelancer">Freelancer</button><button class="btn sm" type="button" data-kind="misc">Miscellaneous</button></div></div>
+        <div class="row" id="poKindTabs" hidden><button class="btn sm primary" type="button" data-kind="freelancer">Freelancer</button><button class="btn sm" type="button" data-kind="misc">Miscellaneous</button></div></div>
       <div class="meta" id="poHint"></div>
       <div class="fgrid">
         <label class="f" id="poFlWrap">Freelancer<select id="poFl"></select></label>
@@ -971,7 +973,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="row" id="poTotals"></div>
       <div class="list" id="poList"></div>
     </div>
-    <div class="panel stack">
+    <div class="panel stack" id="poFlPanel">
       <div class="row between"><div><span class="eyebrow">Freelancer directory</span><h2>Freelancers</h2></div><span class="meta" id="poFlCount"></span></div>
       <div class="fgrid">
         <label class="f">Name<input id="flName"></label>
@@ -3178,6 +3180,10 @@ function renderPayouts(){
   if (!$("#poMonth").value) $("#poMonth").value = ymOf(S.today);
   $("#poAttachWrap").hidden = !assets;
   poFormMode();
+  const fr = S.poKind === "freelancer";
+  $("#poFlPanel").hidden = !fr; $("#poKindF").hidden = true; $("#poKindF").value = S.poKind;
+  $("#v-payouts .panel h2").textContent = fr ? "Request a freelancer payout" : "Request a miscellaneous payout";
+  $("#poList").closest(".panel").querySelector("h2").textContent = fr ? "Freelancer payouts" : "Miscellaneous payouts";
   const ym = $("#poMonth").value, kf = $("#poKindF").value, rows = poRows(ym).filter(x => !kf || x.kind === kf).sort((a, b) => b.at - a.at);
   const sum = st => rows.filter(x => poState(x) === st).reduce((a, x) => a + poNet(x), 0);
   $("#poTotals").replaceChildren(h("span", { class:"pill c-pending", text:`Waiting for CEO ${inr(sum("pending"))}` }), h("span", { class:"pill c-office", text:`Approved, to pay ${inr(sum("approved"))}` }),
@@ -3217,9 +3223,9 @@ async function downloadPayoutsCsv(){
 function payoutInbox(){
   const out = [];
   for (const x of poAllRows()) {
-    const st = poState(x), base = { cat:"pay", id: x.by, at: x.at, sub: `${poPayee(x)} · ${x.desc}${x.client ? " · " + x.client : ""}`, link:"#payouts" };
-    if (st === "pending" && S.owner) out.push({ ...base, title:`Approve ${x.kind === "freelancer" ? "freelancer" : "one-off"} payout · ${inr(poNet(x))}`, acts:[["Approve", () => decidePo(x, "approved"), "good"], ["Open", () => { location.hash = "#payouts"; }, ""]] });
-    if (st === "approved" && S.finance && !S.owner) out.push({ ...base, title:`Pay ${inr(poNet(x))} · approved by CEO`, acts:[["Open payouts", () => { $("#poMonth").value = x.ym; location.hash = "#payouts"; }, "good"]] });
+    const st = poState(x), base = { cat:"pay", id: x.by, at: x.at, sub: `${poPayee(x)} · ${x.desc}${x.client ? " · " + x.client : ""}`, link: x.kind === "freelancer" ? "#freelancers" : "#miscpay" };
+    if (st === "pending" && S.owner) out.push({ ...base, title:`Approve ${x.kind === "freelancer" ? "freelancer" : "one-off"} payout · ${inr(poNet(x))}`, acts:[["Approve", () => decidePo(x, "approved"), "good"], ["Open", () => { location.hash = x.kind === "freelancer" ? "#freelancers" : "#miscpay"; }, ""]] });
+    if (st === "approved" && S.finance && !S.owner) out.push({ ...base, title:`Pay ${inr(poNet(x))} · approved by CEO`, acts:[["Open payouts", () => { $("#poMonth").value = x.ym; location.hash = x.kind === "freelancer" ? "#freelancers" : "#miscpay"; }, "good"]] });
   }
   return out;
 }
@@ -4858,7 +4864,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", payouts:"Payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", freelancers:"Freelancer payouts", miscpay:"Miscellaneous payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -4890,14 +4896,14 @@ function route(){
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
-  if (canAdminExp()) allowed.push("payouts", "adminexp");
+  if (canAdminExp()) allowed.push("freelancers", "miscpay", "adminexp");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
   $("#onbGate").hidden = !mustOnboard();
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
-  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","payouts","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
@@ -4905,7 +4911,8 @@ function route(){
   if (r === "travel") renderTravel();
   if (r === "claims") renderClaims();
   if (r === "adminexp") renderAdminExp();
-  if (r === "payouts") renderPayouts();
+  $("#v-payouts").hidden = r !== "freelancers" && r !== "miscpay";
+  if (r === "freelancers" || r === "miscpay") { S.poKind = r === "freelancers" ? "freelancer" : "misc"; renderPayouts(); }
   if (r === "perf") { renderPerf(); renderGoals(); renderFeedback(); renderCalib(); }
   if (r === "onboard") { S.obForm = false; renderOnboard(); renderMyLetters(); renderMyExit(); }
   if (r === "life") { refreshAccounts(true); renderLife(); }
