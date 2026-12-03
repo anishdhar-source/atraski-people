@@ -664,7 +664,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="ng"><a href="#home" data-route="home" data-icon="home">Home</a><a href="#inbox" data-route="inbox" data-icon="inbox">Inbox</a></div>
       <div class="ng"><div class="ngroup">Me</div>
         <a href="#me" data-route="me" data-icon="clock">Attendance &amp; leave</a>
-          <a href="#travel" data-route="travel" data-icon="plane">Travel &amp; claims</a>
+          <a href="#travel" data-route="travel" data-icon="plane">Travel &amp; expenses</a>
         <a href="#loans" data-route="loans" data-icon="wallet">Loans &amp; advances</a>
         <a href="#help" data-route="help" data-icon="inbox">Help desk</a>
         <a href="#perf" data-route="perf" data-icon="target">Performance</a>
@@ -1050,14 +1050,24 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <label class="f">Reason<textarea id="trReason" placeholder="What the trip is for"></textarea></label>
         <div id="trChecks" class="flags"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn primary" id="trSubmit" type="button">Ask for approval</button></div>
+        <div class="stack" style="border-top:1px solid var(--line);padding-top:14px;gap:10px">
+          <div><span class="eyebrow">No travel involved</span><h2>Admin &amp; miscellaneous expenses</h2></div>
+          <div class="meta">Office supplies, printing, courier, pantry, small repairs, software or anything else you paid for work. No pre-approval step: add the bills, your manager approves, finance verifies, and it's paid in the next pay run.</div>
+          <div class="fgrid">
+            <label class="f">Type<select id="exCat"><option value="admin">Admin &amp; office expense</option><option value="misc">Miscellaneous expense</option></select></label>
+            <label class="f">Client / project (optional)<input id="exClient" placeholder="If it's for a client or project"></label>
+          </div>
+          <label class="f">What it's for<input id="exReason" placeholder="e.g. Printer ink and A4 paper for Delhi office"></label>
+          <div class="row" style="justify-content:flex-end"><button class="btn" id="exNew" type="button">Start expense claim</button></div>
+        </div>
       </div>
       <div class="panel stack">
-        <div><span class="eyebrow">Step 2 · claim within 7 days</span><h2>My trips and claims</h2></div>
+        <div><span class="eyebrow">Claim within 7 days</span><h2>My trips and expense claims</h2></div>
         <div class="list" id="trMine"></div>
       </div>
     </div>
     <div class="panel stack" id="trTeamPanel" hidden>
-      <div class="row between"><div><span class="eyebrow" id="trTeamEyebrow">Team</span><h2>Travel approvals</h2></div><div class="row"><div class="row" id="trTeamCounts"></div><input type="month" id="trCsvMonth" aria-label="Claims month" style="width:auto"><button class="btn sm" id="trCsv" type="button" hidden>Download claims CSV</button></div></div>
+      <div class="row between"><div><span class="eyebrow" id="trTeamEyebrow">Team</span><h2>Travel &amp; expense approvals</h2></div><div class="row"><div class="row" id="trTeamCounts"></div><input type="month" id="trCsvMonth" aria-label="Claims month" style="width:auto"><button class="btn sm" id="trCsv" type="button" hidden>Download claims CSV</button></div></div>
       <div class="list" id="trTeamList"></div>
     </div>
   </section>
@@ -3156,7 +3166,7 @@ const RB = {
   people: { label:"People", rows: () => teamIds().map(id => { const p = person(id), ex = S.exits[id] || {}; return { Code: p.code || "", Name: nameOf(id), Company: companyOf(id), Department: p.dept || "", Position: p.pos || "", Type: ETYPE[etypeOf(id)] || "", Joined: joinOf(id) || "", Manager: mgrOf(id) ? nameOf(mgrOf(id)) : "", Office: baseOf(id) ? locName(baseOf(id), "", true) : "", Role: roleOf(id), "Probation ends": probEndOfP(id) || "", Confirmed: p.confirmed || "", "Exit stage": ex.stage || "", "Last working day": ex.lwd || "" }; }) },
   attendance: { label:"Attendance summary (month)", month:true, rows: ym => teamIds().map(id => { const s0 = summarize(ym, (S.rpYM === ym ? S.rpDocs : S.prYM === ym ? S.prMonths : {})[id], id); return { Code: person(id).code || "", Name: nameOf(id), Department: person(id).dept || "", "Working days": s0.working, "Days worked": +num1(s0.worked), "Paid leave": +num1(s0.leave), LOP: +num1(s0.lwp), WFH: s0.wfh, "Late marks": s0.late, "Missed punches": s0.missed, "Short days": s0.debit || 0, Hours: +(s0.ms / 36e5).toFixed(1) }; }) },
   requests: { label:"Leave, WFH & short leave requests", rows: () => teamIds().flatMap(id => reqList(rootOf(id), decOf(id)).map(r => ({ Code: person(id).code || "", Name: nameOf(id), Kind: r.kind, Type: r.type || "", From: r.from, To: r.to || r.from, Status: r.status, "Decided by": r.dec && r.dec.by ? (r.dec.by === "auto" ? "Auto" : nameOf(r.dec.by)) : "", Reason: r.reason || "" }))) },
-  claims: { label:"Travel claims", rows: () => teamIds().flatMap(id => tripsOf(id).map(t => ({ Code: person(id).code || "", Name: nameOf(id), Trip: `${t.from} → ${t.to}`, Client: t.client || "", Start: t.start, Status: tripState(id, t).label, Estimate: Number(t.est) || 0, Claimed: claimTotal(t) }))) },
+  claims: { label:"Travel & expense claims", rows: () => teamIds().flatMap(id => tripsOf(id).map(t => ({ Code: person(id).code || "", Name: nameOf(id), Trip: t.exp ? EXCAT[t.cat] || "Expense" : `${t.from} → ${t.to}`, Client: t.client || "", Start: t.start, Status: tripState(id, t).label, Estimate: Number(t.est) || 0, Claimed: claimTotal(t) }))) },
   assets: { label:"Assets", rows: () => Object.values(S.assetReg).map(x => ({ Type: x.type, Asset: x.name, Serial: x.serial || "", Value: Number(x.value) || 0, With: x.holder ? nameOf(x.holder) : "In stock", Since: x.since || "", Condition: x.cond || "" })) },
   loans: { label:"Loans & advances", rows: () => Object.entries(S.loanAct).flatMap(([id, d]) => Object.values((d && d.items) || {}).map(l => ({ Name: nameOf(id), Kind: l.kind, Amount: Number(l.amount) || 0, EMI: Number(l.emi) || 0, From: l.startYM, Balance: loanBal(l) }))) },
   tickets: { label:"Help desk tickets", rows: () => Object.entries(S.tickets).flatMap(([id, d]) => Object.values((d && d.items) || {}).map(t => ({ Name: nameOf(id), Topic: t.cat, Subject: t.subject, Status: t.status, Raised: ymd(new Date(t.at)), Messages: (t.thread || []).length }))) },
@@ -3463,7 +3473,8 @@ let assets = null;
 // ======================================================================
 const TCAT = { client:"Client engagement", interoffice:"Inter-office coordination", production:"Production & field ops", expansion:"Operational expansion" };
 const TMODE = { local: { metro:"Metro", bus:"Bus", auto:"Auto", cab:"Cab", own:"Own vehicle" }, intercity: { train:"Train", bus:"Bus", flight:"Flight", cab:"Cab", own:"Own vehicle" } };
-const ECAT = { local:"Local travel", intercity:"Inter-city ticket", lodging:"Lodging (room + taxes, per night)", logistics:"Production logistics", other:"Other" };
+const ECAT = { local:"Local travel", intercity:"Inter-city ticket", lodging:"Lodging (room + taxes, per night)", logistics:"Production logistics", admin:"Admin & office (supplies, printing, courier, pantry, repairs)", misc:"Miscellaneous", other:"Other" };
+const EXCAT = { admin:"Admin & office expense", misc:"Miscellaneous expense" };   // claims with no trip: trips[tid].exp = true
 const tripsOf = id => Object.entries((rootOf(id) && rootOf(id).trips) || {}).map(([tid, t]) => ({ tid, ...t })).sort((a, b) => (b.at || 0) - (a.at || 0));
 S.finDec = {}; S.myFin = null;
 const finOf = id => id === S.uid ? S.myFin : S.finDec[id];
@@ -3472,8 +3483,9 @@ const isMgmt = id => (posInfo(person(id).pos) || {}).band === "Senior Leadership
 function tripState(id, t){
   const d = tdec(id, t.tid), s = x => x && x.s;
   if (t.withdrawn) return { k:"withdrawn", label:"Withdrawn", pill:"c-withdrawn" };
-  if (s(d.pre) === "rejected") return { k:"prerej", label:"Pre-approval rejected", pill:"c-rejected" };
-  if (s(d.pre) !== "approved") return { k:"pre", label:"Awaiting pre-approval", pill:"c-pending" };
+  if (!t.exp && s(d.pre) === "rejected") return { k:"prerej", label:"Pre-approval rejected", pill:"c-rejected" };
+  if (!t.exp && s(d.pre) !== "approved") return { k:"pre", label:"Awaiting pre-approval", pill:"c-pending" };
+  if (t.exp && (!t.claim || !t.claim.at)) return { k:"claim", label:"Draft · add bills and submit", pill:"c-pending" };
   if (!t.claim || !t.claim.at) return { k:"claim", label:`Approved · claim by ${dLabel(addDays(t.end || t.start, P.teClaimDays))}`, pill:"c-approved" };
   if (s(d.mgr) === "rejected") return { k:"mgrrej", label:"Claim rejected", pill:"c-rejected" };
   if (s(d.mgr) !== "approved") return { k:"mgr", label:"Claim with manager", pill:"c-pending" };
@@ -3501,7 +3513,7 @@ function lineFlags(t, l){
   if (l.cat === "local" && l.mode === "cab" && amt > Number(P.teCab)) f.push({ t:`Over cab ceiling ${inr(P.teCab)}`, red:true });
   if (l.cat === "local" && l.mode === "auto" && amt > Number(P.teAuto)) f.push({ t:`Over auto ceiling ${inr(P.teAuto)}`, red:true });
   if (l.cat === "lodging" && amt > Number(P.teHotel)) f.push({ t:`Over hotel ceiling ${inr(P.teHotel)}/night`, red:true });
-  if (l.d && t.start && (l.d < t.start || l.d > (t.end || t.start))) f.push({ t:"Date outside the trip" });
+  if (!t.exp && l.d && t.start && (l.d < t.start || l.d > (t.end || t.start))) f.push({ t:"Date outside the trip" });
   return f;
 }
 // form
@@ -3529,11 +3541,20 @@ async function submitTrip(){
   try { await enqueue(() => rootRef().update({ trips: { [tid]: rec } })); toast("Sent for pre-approval"); ["#trClient","#trFrom","#trTo","#trEst","#trReason"].forEach(s => $(s).value = ""); }
   catch (e) { onWriteErr(e); }
 }
+async function newExpense(){
+  if (!db || !S.uid || !S.rootExists) return;
+  const reason = $("#exReason").value.trim();
+  if (reason.length < 5) { toast("Say what the expense is for."); $("#exReason").focus(); return; }
+  const tid = "x" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const rec = { exp: true, cat: $("#exCat").value, client: $("#exClient").value.trim().slice(0, 60), reason: reason.slice(0, 400), start: S.today, at: Date.now() };
+  try { await enqueue(() => rootRef().update({ trips: { [tid]: rec } })); S.openClaim = tid; ["#exClient","#exReason"].forEach(s => $(s).value = ""); if (document.activeElement) document.activeElement.blur(); toast("Add the bills and submit"); setTimeout(renderTravel, 300); }
+  catch (e) { onWriteErr(e); }
+}
 // claim editor state per trip
 const claimDrafts = {};
 function claimEditor(t){
   const dr = claimDrafts[t.tid] = claimDrafts[t.tid] || { lines: clone((t.claim && t.claim.lines) || []) };
-  if (!dr.lines.length) dr.lines.push({ d: t.start, cat: t.scope === "local" ? "local" : "intercity", mode: t.mode, desc:"", amt:"" });
+  if (!dr.lines.length) dr.lines.push(t.exp ? { d: S.today, cat: t.cat, desc:"", amt:"" } : { d: t.start, cat: t.scope === "local" ? "local" : "intercity", mode: t.mode, desc:"", amt:"" });
   const box = h("div", { class:"stack claimbox" });
   const draw = () => {
     const total = dr.lines.reduce((a, l) => a + (Number(l.amt) || 0), 0);
@@ -3554,7 +3575,7 @@ function claimEditor(t){
       }),
       h("div", { class:"row between" }, h("button", { class:"btn sm", type:"button", onclick: () => { dr.lines.push({ d: t.end || t.start, cat: dr.lines.length ? dr.lines[dr.lines.length-1].cat : "local", mode:"metro", desc:"", amt:"" }); draw(); }, text:"+ Add expense" }),
         h("div", { class:"row" }, h("b", { class:"mono", text:`Total ${inr(total)}` }), h("button", { class:"btn sm primary", type:"button", onclick: () => submitClaim(t), text: t.claim && t.claim.at ? "Resubmit claim" : "Submit claim" }))),
-      h("div", { class:"meta", text:`Original digital invoices only (no screenshots); for autos, a dated log is fine. Submit within ${P.teClaimDays} days of the trip ending.` }));
+      h("div", { class:"meta", text: t.exp ? `Attach the original bill for every line. Submit within ${P.teClaimDays} days of spending.` : `Original digital invoices only (no screenshots); for autos, a dated log is fine. Submit within ${P.teClaimDays} days of the trip ending.` }));
   };
   draw();
   return box;
@@ -3564,8 +3585,8 @@ async function submitClaim(t){
   const lines = dr.lines.map(l => ({ d: l.d || t.start, cat: l.cat, mode: l.cat === "local" ? (l.mode || "metro") : null, desc: (l.desc || "").trim(), amt: Math.max(0, Math.round(Number(l.amt) || 0)), rcpt: l.rcpt || null, link: l.link || "" })).filter(l => l.amt > 0);
   if (!lines.length) { toast("Add at least one expense with an amount."); return; }
   if (lines.some(l => !l.desc)) { toast("Describe each expense."); return; }
-  const late = S.today > addDays(t.end || t.start, Number(P.teClaimDays));
-  const flags = [...new Set(lines.flatMap(l => lineFlags(t, l).map(f => f.t)).concat(late ? [`Submitted more than ${P.teClaimDays} days after the trip`] : []))];
+  const last = t.exp ? lines.map(l => l.d).sort()[0] : (t.end || t.start), late = S.today > addDays(last, Number(P.teClaimDays));
+  const flags = [...new Set(lines.flatMap(l => lineFlags(t, l).map(f => f.t)).concat(late ? [`Submitted more than ${P.teClaimDays} days after ${t.exp ? "the expense" : "the trip"}`] : []))];
   try { await enqueue(() => rootRef().update({ trips: { [t.tid]: { claim: { lines, at: Date.now(), total: lines.reduce((a, l) => a + l.amt, 0), flags } } } })); delete claimDrafts[t.tid]; S.openClaim = null; toast(tripState(S.uid, t).k === "finq" ? "Claim sent back to finance" : "Claim sent to your manager"); }
   catch (e) { onWriteErr(e); }
 }
@@ -3573,8 +3594,8 @@ S.openClaim = null;
 function tripCard(id, t, mode){
   const st = tripState(id, t), d = tdec(id, t.tid), total = claimTotal(t);
   const head = h("div", { style:"min-width:0;flex:1" },
-    h("div", { style:"font-weight:600" }, mode === "team" ? nameOf(id) + " · " : "", `${t.from} → ${t.to}`),
-    h("div", { class:"meta", text: `${TCAT[t.cat] || ""}${t.client ? " · " + t.client : ""} · ${dLabel(t.start)}${t.end && t.end !== t.start ? " – " + dLabel(t.end) : ""} · ${(TMODE[t.scope] || {})[t.mode] || t.mode}${t.cabWhy ? " (" + t.cabWhy.toLowerCase() + ")" : ""} · est. ${inr(t.est)}` }),
+    h("div", { style:"font-weight:600" }, mode === "team" ? nameOf(id) + " · " : "", t.exp ? EXCAT[t.cat] || "Expense" : `${t.from} → ${t.to}`),
+    t.exp ? h("div", { class:"meta", text: `${t.client ? t.client + " · " : ""}started ${dLabel(t.start)}` }) : h("div", { class:"meta", text: `${TCAT[t.cat] || ""}${t.client ? " · " + t.client : ""} · ${dLabel(t.start)}${t.end && t.end !== t.start ? " – " + dLabel(t.end) : ""} · ${(TMODE[t.scope] || {})[t.mode] || t.mode}${t.cabWhy ? " (" + t.cabWhy.toLowerCase() + ")" : ""} · est. ${inr(t.est)}` }),
     t.reason ? h("div", { class:"meta", text: t.reason }) : null,
     flagsEl((t.flags || []).map(x => ({ t:x, red:/notice|management|days ahead|without/.test(x) }))),
     t.claim && t.claim.at ? h("div", { class:"stack", style:"gap:4px;margin-top:6px" },
@@ -3584,7 +3605,7 @@ function tripCard(id, t, mode){
       flagsEl((t.claim.flags || []).map(x => ({ t:x, red:true })))) : null);
   const acts = [];
   if (mode === "mine") {
-    if (st.k === "pre") acts.push(h("button", { class:"btn sm", type:"button", onclick: () => withdrawTrip(t), text:"Withdraw" }));
+    if (st.k === "pre" || (t.exp && !(t.claim && t.claim.at))) acts.push(h("button", { class:"btn sm", type:"button", onclick: () => withdrawTrip(t), text: t.exp ? "Delete draft" : "Withdraw" }));
     if (st.k === "claim" || st.k === "mgr" || st.k === "mgrrej" || st.k === "finq") acts.push(h("button", { class:"btn sm" + (st.k === "claim" ? " primary" : ""), type:"button", onclick: () => { S.openClaim = S.openClaim === t.tid ? null : t.tid; renderTravel(); }, text: S.openClaim === t.tid ? "Close" : (t.claim && t.claim.at ? "Edit claim" : "Add expenses") }));
   } else {
     const isMgr = canSeeTeam() && (mgrOf(id) === mgrId() || !mgrOf(id) || effRole() === "admin");
@@ -3608,7 +3629,7 @@ function renderTravel(){
   if (!S.uid) return;
   fillTripForm();
   const mine = tripsOf(S.uid);
-  $("#trMine").replaceChildren(...(mine.length ? mine.map(t => tripCard(S.uid, t, "mine")) : [h("div", { class:"empty", text:"No trips yet. Get pre-approval on the left before you travel; after the trip, add your expenses here with invoices." })]));
+  $("#trMine").replaceChildren(...(mine.length ? mine.map(t => tripCard(S.uid, t, "mine")) : [h("div", { class:"empty", text:"No trips or expense claims yet. Get pre-approval on the left before you travel; for admin or miscellaneous spends, start an expense claim." })]));
   const show = canSeeTeam() || S.finance;
   $("#trTeamPanel").hidden = !show; if (!show) return;
   const finOnly = S.finance && !canSeeTeam();
@@ -3631,7 +3652,7 @@ async function downloadClaimsCsv(){
   for (const id of Object.keys(S.team)) for (const t of tripsOf(id)) {
     if (!t.claim || !t.claim.at || !(t.start || "").startsWith(ym)) continue;
     const st = tripState(id, t), d = tdec(id, t.tid);
-    rows.push([person(id).code || "", nameOf(id), `${t.from} → ${t.to}`, t.client || "", t.start, t.end || t.start, claimTotal(t), st.label, d.fin && d.fin.at ? ymd(new Date(d.fin.at)) : "", d.paidYM || "", (t.claim.flags || []).join("; ")].map(esc).join(","));
+    rows.push([person(id).code || "", nameOf(id), t.exp ? EXCAT[t.cat] || "Expense" : `${t.from} → ${t.to}`, t.client || "", t.start, t.end || t.start, claimTotal(t), st.label, d.fin && d.fin.at ? ymd(new Date(d.fin.at)) : "", d.paidYM || "", (t.claim.flags || []).join("; ")].map(esc).join(","));
   }
   try { await downloads.save({ filename: `atraski-travel-claims-${ym}.csv`, data: rows.join("\n") }); toast("Claims saved"); } catch (e) { if (e && e.code !== "declined") toast("Couldn't save the file."); }
 }
@@ -4310,7 +4331,7 @@ function inboxItems(){
     items.push({ cat:"pay", id: pc.sentBy, at: pc.sentAt, title:`Pay run · ${ymLabel(ym)} · check before payment`, sub:`${Object.keys(pc.rows || {}).length} people · ${inr(Object.values(pc.rows || {}).reduce((a, r) => a + (Number(r.total) || 0), 0))} total payout${pc.fin && pc.fin.s === "query" ? " · your queries are with the CEO" : ""}`, acts:[["Open pay run check", () => { S.prYM = ym; S.pc = pc; location.hash = "#payrun"; renderPayCheck(); }, "good"]] });
   if (!canSeeTeam()) {
     for (const id of Object.keys(S.team)) for (const t of tripsOf(id)) if (tripState(id, t).k === "fin")
-      items.push({ cat:"travel", id, at: t.claim && t.claim.at || 0, title:`Finance check · ${inr(claimTotal(t))}`, sub:`${t.from} → ${t.to} · ${dLabel(t.start)}${t.client ? " · " + t.client : ""}`, flags:(t.claim.flags || []).map(x => ({ t:x, red:true })),
+      items.push({ cat:"travel", id, at: t.claim && t.claim.at || 0, title:`Finance check · ${inr(claimTotal(t))}`, sub:`${t.exp ? (EXCAT[t.cat] || "Expense") + " · " + (t.reason || "") : t.from + " → " + t.to} · ${dLabel(t.start)}${t.client ? " · " + t.client : ""}`, flags:(t.claim.flags || []).map(x => ({ t:x, red:true })),
         acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = "#travel"; }, ""]], link:"#travel" });
     return items.sort((a, b) => a.at - b.at);
   }
@@ -4322,7 +4343,7 @@ function inboxItems(){
         acts: [["Approve" + (needsHR(r) ? (role === "admin" ? " (HR)" : " (manager)") : ""), () => decide(id, r, "approved"), "good"], ["Reject", () => decide(id, r, "rejected"), "bad"]] });
     for (const t of tripsOf(id)) {
       const st = tripState(id, t), isMgr = mgrOf(id) === mgrId() || !mgrOf(id) || role === "admin", tot = claimTotal(t);
-      const base = { cat:"travel", id, at: t.claim && t.claim.at || t.at || 0, sub: `${t.from} → ${t.to} · ${dLabel(t.start)} · ${TCAT[t.cat] || ""}${t.client ? " · " + t.client : ""}`, flags: (t.claim && t.claim.flags || t.flags || []).map(x => ({ t:x, red:true })) };
+      const base = { cat:"travel", id, at: t.claim && t.claim.at || t.at || 0, sub: `${t.exp ? (EXCAT[t.cat] || "Expense") + " · " + (t.reason || "") : t.from + " → " + t.to} · ${dLabel(t.start)}${t.exp ? "" : " · " + (TCAT[t.cat] || "")}${t.client ? " · " + t.client : ""}`, flags: (t.claim && t.claim.flags || t.flags || []).map(x => ({ t:x, red:true })) };
       if (st.k === "pre" && isMgr) items.push({ ...base, title:`Trip pre-approval · est. ${inr(t.est)}`, acts:[["Approve trip", () => decideTrip(id, t, "pre", "approved"), "good"], ["Reject", () => decideTrip(id, t, "pre", "rejected"), "bad"]] });
       if (st.k === "mgr" && isMgr) items.push({ ...base, title:`Expense claim · ${inr(tot)}`, acts:[["Approve claim", () => decideTrip(id, t, "mgr", "approved"), "good"], ["Reject", () => decideTrip(id, t, "mgr", "rejected"), "bad"]], link:"#travel" });
       if (st.k === "fin" && isFinance()) items.push({ ...base, title:`Finance check · ${inr(tot)}`, acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = "#travel"; }, ""]], link:"#travel" });
@@ -4552,7 +4573,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel & claims", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel & expenses", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -4732,6 +4753,7 @@ $("#pSave").addEventListener("click", savePolicy);
 $("#trStart").value = addDays(S.today, 4); $("#trEnd").value = addDays(S.today, 4);
 ["#trScope","#trMode","#trCabWhy","#trStart","#trEnd","#trEst","#trCat"].forEach(id => $(id).addEventListener("change", () => { if (id === "#trStart" && $("#trEnd").value < $("#trStart").value) $("#trEnd").value = $("#trStart").value; fillTripForm(); }));
 $("#trSubmit").addEventListener("click", submitTrip);
+$("#exNew").addEventListener("click", newExpense);
 $("#trCsvMonth").value = S.today.slice(0, 7);
 $("#trCsv").addEventListener("click", downloadClaimsCsv);
 $("#prMonth").value = S.prYM;
