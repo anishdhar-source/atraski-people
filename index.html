@@ -664,7 +664,8 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="ng"><a href="#home" data-route="home" data-icon="home">Home</a><a href="#inbox" data-route="inbox" data-icon="inbox">Inbox</a></div>
       <div class="ng"><div class="ngroup">Me</div>
         <a href="#me" data-route="me" data-icon="clock">Attendance &amp; leave</a>
-          <a href="#travel" data-route="travel" data-icon="plane">Travel &amp; expenses</a>
+          <a href="#travel" data-route="travel" data-icon="plane">Travel</a>
+        <a href="#claims" data-route="claims" data-icon="wallet">Claims</a>
         <a href="#loans" data-route="loans" data-icon="wallet">Loans &amp; advances</a>
         <a href="#help" data-route="help" data-icon="inbox">Help desk</a>
         <a href="#perf" data-route="perf" data-icon="target">Performance</a>
@@ -1076,25 +1077,39 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <label class="f">Reason<textarea id="trReason" placeholder="What the trip is for"></textarea></label>
         <div id="trChecks" class="flags"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn primary" id="trSubmit" type="button">Ask for approval</button></div>
-        <div class="stack" style="border-top:1px solid var(--line);padding-top:14px;gap:10px">
-          <div><span class="eyebrow">No travel involved</span><h2>Miscellaneous expenses</h2></div>
-          <div class="meta">Something you paid for work out of your own pocket that isn't travel. Office running costs (rent, bills, pantry, stationery) are recorded by Admin, not claimed. No pre-approval step: add the bills, your manager approves, finance verifies, and it's paid in the next pay run.</div>
-          <div class="fgrid">
-            <label class="f">Type<select id="exCat"><option value="misc">Miscellaneous expense</option></select></label>
-            <label class="f">Client / project (optional)<input id="exClient" placeholder="If it's for a client or project"></label>
-          </div>
-          <label class="f">What it's for<input id="exReason" placeholder="e.g. Printer ink and A4 paper for Delhi office"></label>
-          <div class="row" style="justify-content:flex-end"><button class="btn" id="exNew" type="button">Start expense claim</button></div>
-        </div>
       </div>
       <div class="panel stack">
-        <div><span class="eyebrow">Claim within 7 days</span><h2>My trips and expense claims</h2></div>
+        <div><span class="eyebrow">Step 2 · claim within 7 days</span><h2>My trips and travel claims</h2></div>
         <div class="list" id="trMine"></div>
       </div>
     </div>
     <div class="panel stack" id="trTeamPanel" hidden>
-      <div class="row between"><div><span class="eyebrow" id="trTeamEyebrow">Team</span><h2>Travel &amp; expense approvals</h2></div><div class="row"><div class="row" id="trTeamCounts"></div><input type="month" id="trCsvMonth" aria-label="Claims month" style="width:auto"><button class="btn sm" id="trCsv" type="button" hidden>Download claims CSV</button></div></div>
+      <div class="row between"><div><span class="eyebrow" id="trTeamEyebrow">Team</span><h2>Travel approvals</h2></div><div class="row"><div class="row" id="trTeamCounts"></div><input type="month" id="trCsvMonth" aria-label="Claims month" style="width:auto"><button class="btn sm" id="trCsv" type="button" hidden>Download claims CSV</button></div></div>
       <div class="list" id="trTeamList"></div>
+    </div>
+  </section>
+
+  <!-- CLAIMS (reimbursements, no travel) -->
+  <section id="v-claims" class="stack" hidden>
+    <div class="grid-2">
+      <div class="panel stack">
+        <div><span class="eyebrow">Reimbursement · paid in the next pay run</span><h2>New claim</h2></div>
+        <div class="meta">Something you paid for work out of your own pocket that isn't travel (travel goes under Travel). Office running costs like rent, bills, pantry and stationery are company spend recorded by Admin, not claimed. No pre-approval: add the bills, your manager approves, finance verifies.</div>
+        <div class="fgrid">
+          <label class="f">Type<select id="exCat"><option value="misc">Miscellaneous expense</option></select></label>
+          <label class="f">Client / project (optional)<input id="exClient" placeholder="If it's for a client or project"></label>
+        </div>
+        <label class="f">What it's for<input id="exReason" placeholder="e.g. Props bought for the Nykaa shoot"></label>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" id="exNew" type="button">Start claim</button></div>
+      </div>
+      <div class="panel stack">
+        <div><span class="eyebrow">Submit within 7 days of spending</span><h2>My claims</h2></div>
+        <div class="list" id="clMine"></div>
+      </div>
+    </div>
+    <div class="panel stack" id="clTeamPanel" hidden>
+      <div class="row between"><div><span class="eyebrow" id="clTeamEyebrow">Team</span><h2>Claim approvals</h2></div><div class="row"><div class="row" id="clTeamCounts"></div><input type="month" id="clCsvMonth" aria-label="Claims month" style="width:auto"><button class="btn sm" id="clCsv" type="button" hidden>Download claims CSV</button></div></div>
+      <div class="list" id="clTeamList"></div>
     </div>
   </section>
 
@@ -3631,7 +3646,7 @@ async function newExpense(){
   if (reason.length < 5) { toast("Say what the expense is for."); $("#exReason").focus(); return; }
   const tid = "x" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const rec = { exp: true, cat: $("#exCat").value, client: $("#exClient").value.trim().slice(0, 60), reason: reason.slice(0, 400), start: S.today, at: Date.now() };
-  try { await enqueue(() => rootRef().update({ trips: { [tid]: rec } })); S.openClaim = tid; ["#exClient","#exReason"].forEach(s => $(s).value = ""); if (document.activeElement) document.activeElement.blur(); toast("Add the bills and submit"); setTimeout(renderTravel, 300); }
+  try { await enqueue(() => rootRef().update({ trips: { [tid]: rec } })); S.openClaim = tid; ["#exClient","#exReason"].forEach(s => $(s).value = ""); if (document.activeElement) document.activeElement.blur(); toast("Add the bills and submit"); setTimeout(renderClaims, 300); }
   catch (e) { onWriteErr(e); }
 }
 // claim editor state per trip
@@ -3690,7 +3705,7 @@ function tripCard(id, t, mode){
   const acts = [];
   if (mode === "mine") {
     if (st.k === "pre" || (t.exp && !(t.claim && t.claim.at))) acts.push(h("button", { class:"btn sm", type:"button", onclick: () => withdrawTrip(t), text: t.exp ? "Delete draft" : "Withdraw" }));
-    if (st.k === "claim" || st.k === "mgr" || st.k === "mgrrej" || st.k === "finq") acts.push(h("button", { class:"btn sm" + (st.k === "claim" ? " primary" : ""), type:"button", onclick: () => { S.openClaim = S.openClaim === t.tid ? null : t.tid; renderTravel(); }, text: S.openClaim === t.tid ? "Close" : (t.claim && t.claim.at ? "Edit claim" : "Add expenses") }));
+    if (st.k === "claim" || st.k === "mgr" || st.k === "mgrrej" || st.k === "finq") acts.push(h("button", { class:"btn sm" + (st.k === "claim" ? " primary" : ""), type:"button", onclick: () => { S.openClaim = S.openClaim === t.tid ? null : t.tid; t.exp ? renderClaims() : renderTravel(); }, text: S.openClaim === t.tid ? "Close" : (t.claim && t.claim.at ? "Edit claim" : "Add expenses") }));
   } else {
     const isMgr = canSeeTeam() && (mgrOf(id) === mgrId() || !mgrOf(id) || effRole() === "admin");
     const btns = (stage, label) => [h("button", { class:"btn sm good", type:"button", onclick: () => decideTrip(id, t, stage, "approved"), text: label }), h("button", { class:"btn sm bad", type:"button", onclick: () => decideTrip(id, t, stage, "rejected"), text:"Reject" })];
@@ -3709,36 +3724,40 @@ function tripCard(id, t, mode){
   if (mode === "mine" && S.openClaim === t.tid) card.append(h("div", { style:"width:100%" }, claimEditor(t)));
   return card;
 }
-function renderTravel(){
+function renderTravel(){ renderTripView(false); }
+function renderClaims(){ renderTripView(true); }
+// Travel (trips) and Claims (reimbursements with no trip, trips[tid].exp) share the same records and approval chain but live on separate pages.
+function renderTripView(exp){
   if (!S.uid) return;
-  fillTripForm();
-  const mine = tripsOf(S.uid);
-  $("#trMine").replaceChildren(...(mine.length ? mine.map(t => tripCard(S.uid, t, "mine")) : [h("div", { class:"empty", text:"No trips or expense claims yet. Get pre-approval on the left before you travel; for admin or miscellaneous spends, start an expense claim." })]));
+  const x = exp ? { mine:"#clMine", panel:"#clTeamPanel", eye:"#clTeamEyebrow", csv:"#clCsv", counts:"#clTeamCounts", list:"#clTeamList" } : { mine:"#trMine", panel:"#trTeamPanel", eye:"#trTeamEyebrow", csv:"#trCsv", counts:"#trTeamCounts", list:"#trTeamList" };
+  if (!exp) fillTripForm();
+  const pick = t => !!t.exp === exp, mine = tripsOf(S.uid).filter(pick);
+  $(x.mine).replaceChildren(...(mine.length ? mine.map(t => tripCard(S.uid, t, "mine")) : [h("div", { class:"empty", text: exp ? "No claims yet. Start one on the left, add the bills and submit." : "No trips yet. Get pre-approval on the left before you travel; after the trip, add your expenses here with invoices." })]));
   const show = canSeeTeam() || S.finance;
-  $("#trTeamPanel").hidden = !show; if (!show) return;
+  $(x.panel).hidden = !show; if (!show) return;
   const finOnly = S.finance && !canSeeTeam();
-  $("#trTeamEyebrow").textContent = finOnly ? "Finance · all claims" : effRole() === "admin" ? "Everyone" : "My team";
-  $("#trCsv").hidden = !isFinance();
+  $(x.eye).textContent = finOnly ? "Finance · all claims" : effRole() === "admin" ? "Everyone" : "My team";
+  $(x.csv).hidden = !isFinance();
   const items = [], ids = [...new Set([...(canSeeTeam() ? scopeIds() : []), ...(S.finance ? Object.keys(S.team) : [])])];
-  for (const id of ids) for (const t of tripsOf(id)) { const st = tripState(id, t); if (finOnly && !["mgr","fin","finq","ready","paid","finrej"].includes(st.k)) continue; items.push({ id, t, st }); }
+  for (const id of ids) for (const t of tripsOf(id).filter(pick)) { const st = tripState(id, t); if ((finOnly || exp) && !["mgr","fin","finq","ready","paid","finrej"].includes(st.k)) continue; items.push({ id, t, st }); }
   const order = { pre:0, mgr:1, fin:2, finq:3, ready:4, claim:5, paid:6 };
   const open = items.filter(x => x.st.k in order && (x.st.k !== "paid" || x.t.start >= addDays(S.today, -45))).sort((a, b) => order[a.st.k] - order[b.st.k] || (a.t.at - b.t.at));
   const c = k => items.filter(x => x.st.k === k).length;
   const ready = items.filter(x => x.st.k === "ready").reduce((a, x) => a + claimTotal(x.t), 0);
-  $("#trTeamCounts").replaceChildren(h("span", { class:"pill c-pending", text:`${c("pre")} trips to approve` }), h("span", { class:"pill c-pending", text:`${c("mgr")} claims with managers` }),
+  $(x.counts).replaceChildren(...(exp ? [] : [h("span", { class:"pill c-pending", text:`${c("pre")} trips to approve` })]), h("span", { class:"pill c-pending", text:`${c("mgr")} claims with managers` }),
     h("span", { class:"pill c-pending", text:`${c("fin")} with finance` }), h("span", { class:"pill c-approved", text:`${inr(ready)} ready to pay` }));
-  $("#trTeamList").replaceChildren(...(open.length ? open.map(x => tripCard(x.id, x.t, "team")) : [h("div", { class:"empty", text:"No trips or claims waiting." })]));
+  $(x.list).replaceChildren(...(open.length ? open.map(x => tripCard(x.id, x.t, "team")) : [h("div", { class:"empty", text: exp ? "No claims waiting." : "No trips or travel claims waiting." })]));
 }
-async function downloadClaimsCsv(){
+async function downloadClaimsCsv(exp){
   if (!downloads) { toast("Downloads aren't available here."); return; }
-  const ym = $("#trCsvMonth").value || ymOf(S.today), esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const ym = $(exp ? "#clCsvMonth" : "#trCsvMonth").value || ymOf(S.today), esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [["Employee Code","Employee","Trip","Client","Start","End","Claim total (₹)","Status","Verified on","Paid in pay run","Flags"].map(esc).join(",")];
-  for (const id of Object.keys(S.team)) for (const t of tripsOf(id)) {
+  for (const id of Object.keys(S.team)) for (const t of tripsOf(id).filter(t => !!t.exp === !!exp)) {
     if (!t.claim || !t.claim.at || !(t.start || "").startsWith(ym)) continue;
     const st = tripState(id, t), d = tdec(id, t.tid);
     rows.push([person(id).code || "", nameOf(id), t.exp ? EXCAT[t.cat] || "Expense" : `${t.from} → ${t.to}`, t.client || "", t.start, t.end || t.start, claimTotal(t), st.label, d.fin && d.fin.at ? ymd(new Date(d.fin.at)) : "", d.paidYM || "", (t.claim.flags || []).join("; ")].map(esc).join(","));
   }
-  try { await downloads.save({ filename: `atraski-travel-claims-${ym}.csv`, data: rows.join("\n") }); toast("Claims saved"); } catch (e) { if (e && e.code !== "declined") toast("Couldn't save the file."); }
+  try { await downloads.save({ filename: `atraski-${exp ? "claims" : "travel-claims"}-${ym}.csv`, data: rows.join("\n") }); toast("Claims saved"); } catch (e) { if (e && e.code !== "declined") toast("Couldn't save the file."); }
 }
 function withdrawTrip(t){ enqueue(() => rootRef().update({ trips: { [t.tid]: { withdrawn: true } } })).then(() => toast("Trip withdrawn")).catch(onWriteErr); }
 async function decideTrip(uid, t, stage, s, note){
@@ -4365,7 +4384,7 @@ function celebrations(){
 function myTodos(){
   const t = [];
   const m = missedLive(); if (m) t.push({ t:`Regularise your missed punch-out on ${dLabel(m.date)}`, href:"#me", red:true });
-  for (const tr of tripsOf(S.uid)) { const st = tripState(S.uid, tr); if (st.k === "claim") t.push({ t:`File your claim for ${tr.to} by ${dLabel(addDays(tr.end || tr.start, P.teClaimDays))}`, href:"#travel" }); if (st.k === "finq") t.push({ t:`Finance has a question on your ${tr.to} claim: ${tdec(S.uid, tr.tid).fin.note || "see the claim"}`, href:"#travel", red:true }); }
+  for (const tr of tripsOf(S.uid)) { const st = tripState(S.uid, tr); const nm = tr.exp ? (tr.reason || "expense") : tr.to, hr = tr.exp ? "#claims" : "#travel"; if (st.k === "claim") t.push({ t:`File your claim for ${nm} by ${dLabel(addDays(tr.end || tr.start, P.teClaimDays))}`, href:hr }); if (st.k === "finq") t.push({ t:`Finance has a question on your ${nm} claim: ${tdec(S.uid, tr.tid).fin.note || "see the claim"}`, href:hr, red:true }); }
   if (isOpen(S.pfPeriod) && sheetOf(S.uid) && !(S.pfSelf && S.pfSelf.submittedAt)) t.push({ t:`KRA/KPI self-assessment for ${qLabel(S.pfPeriod)} is open · due ${dLong(cycleOf(S.pfPeriod).due || qRange(S.pfPeriod).to)}`, href:"#perf", red:true });
   if (S.pfOut && !(S.pfSelf && S.pfSelf.ackAt)) t.push({ t:"Your performance review is ready to discuss", href:"#perf" });
   for (const [aid, x] of Object.entries(S.myAssets || {})) if (!(S.myAssetAck || {})[aid]) t.unshift({ t:`Acknowledge the ${x.type.toLowerCase()} assigned to you (${x.name})`, href:"#onboard", red:true });
@@ -4416,7 +4435,7 @@ function inboxItems(){
   if (!canSeeTeam()) {
     for (const id of Object.keys(S.team)) for (const t of tripsOf(id)) if (tripState(id, t).k === "fin")
       items.push({ cat:"travel", id, at: t.claim && t.claim.at || 0, title:`Finance check · ${inr(claimTotal(t))}`, sub:`${t.exp ? (EXCAT[t.cat] || "Expense") + " · " + (t.reason || "") : t.from + " → " + t.to} · ${dLabel(t.start)}${t.client ? " · " + t.client : ""}`, flags:(t.claim.flags || []).map(x => ({ t:x, red:true })),
-        acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = "#travel"; }, ""]], link:"#travel" });
+        acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = t.exp ? "#claims" : "#travel"; }, ""]], link: t.exp ? "#claims" : "#travel" });
     return items.sort((a, b) => a.at - b.at);
   }
   if (canCirculate()) for (const [id, d] of Object.entries(S.onb)) if (d && d.status === "submitted" && id !== S.uid)
@@ -4429,8 +4448,8 @@ function inboxItems(){
       const st = tripState(id, t), isMgr = mgrOf(id) === mgrId() || !mgrOf(id) || role === "admin", tot = claimTotal(t);
       const base = { cat:"travel", id, at: t.claim && t.claim.at || t.at || 0, sub: `${t.exp ? (EXCAT[t.cat] || "Expense") + " · " + (t.reason || "") : t.from + " → " + t.to} · ${dLabel(t.start)}${t.exp ? "" : " · " + (TCAT[t.cat] || "")}${t.client ? " · " + t.client : ""}`, flags: (t.claim && t.claim.flags || t.flags || []).map(x => ({ t:x, red:true })) };
       if (st.k === "pre" && isMgr) items.push({ ...base, title:`Trip pre-approval · est. ${inr(t.est)}`, acts:[["Approve trip", () => decideTrip(id, t, "pre", "approved"), "good"], ["Reject", () => decideTrip(id, t, "pre", "rejected"), "bad"]] });
-      if (st.k === "mgr" && isMgr) items.push({ ...base, title:`Expense claim · ${inr(tot)}`, acts:[["Approve claim", () => decideTrip(id, t, "mgr", "approved"), "good"], ["Reject", () => decideTrip(id, t, "mgr", "rejected"), "bad"]], link:"#travel" });
-      if (st.k === "fin" && isFinance()) items.push({ ...base, title:`Finance check · ${inr(tot)}`, acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = "#travel"; }, ""]], link:"#travel" });
+      if (st.k === "mgr" && isMgr) items.push({ ...base, title:`Expense claim · ${inr(tot)}`, acts:[["Approve claim", () => decideTrip(id, t, "mgr", "approved"), "good"], ["Reject", () => decideTrip(id, t, "mgr", "rejected"), "bad"]], link: t.exp ? "#claims" : "#travel" });
+      if (st.k === "fin" && isFinance()) items.push({ ...base, title:`Finance check · ${inr(tot)}`, acts:[["Verify for payment", () => decideTrip(id, t, "fin", "approved"), "good"], ["Query or reject…", () => { location.hash = t.exp ? "#claims" : "#travel"; }, ""]], link: t.exp ? "#claims" : "#travel" });
     }
     const pf = S.pfTeam[id];
     if (pf && pf.self && pf.self.submittedAt && !(pf.rev && pf.rev.mgr && pf.rev.mgr.submittedAt) && (mgrOf(id) === mgrId() || !mgrOf(id)))
@@ -4456,7 +4475,7 @@ function renderHome(){
   $("#hmDate").textContent = now.toLocaleDateString("en-IN", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
   $("#hmHello").textContent = `${hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening"}${S.me && S.me.name ? ", " + S.me.name.split(" ")[0] : ""}`;
   $("#tbTitle").textContent = $("#hmHello").textContent;
-  const q = [["Apply leave", "#me"], ["New trip", "#travel"], ["Performance", "#perf"], ["Policies", "#docs"]];
+  const q = [["Apply leave", "#me"], ["New trip", "#travel"], ["New claim", "#claims"], ["Performance", "#perf"], ["Policies", "#docs"]];
   $("#hmQuick").replaceChildren(...q.map(([t, l]) => h("a", { href:l, class:"btn sm", style:"text-decoration:none", text:t })));
   const W = [];
   // punch widget
@@ -4657,7 +4676,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel & expenses", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -4688,7 +4707,7 @@ function route(){
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
-  allowed.splice(allowed.indexOf("travel") + 1, 0, "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
+  allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
   if (canAdminExp()) allowed.push("adminexp");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
@@ -4696,12 +4715,13 @@ function route(){
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
-  for (const v of ["home","inbox","me","travel","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
   if (r === "team") loadReport();
   if (r === "travel") renderTravel();
+  if (r === "claims") renderClaims();
   if (r === "adminexp") renderAdminExp();
   if (r === "perf") { renderPerf(); renderGoals(); renderFeedback(); renderCalib(); }
   if (r === "onboard") { S.obForm = false; renderOnboard(); renderMyLetters(); renderMyExit(); }
@@ -4711,7 +4731,7 @@ function route(){
   if (r === "payrun") { subPayrun(); loadPrMonths(); renderPayrun(); renderPayCheck(); }
 }
 function renderAll(){ renderRole(); renderBanners(); renderMe(); renderMonth(); renderReqs(); renderRules(); renderTeam(); renderPeople(); renderOrg(); renderPayslips();
-  if (!$("#v-travel").hidden && !$("#v-travel").contains(document.activeElement)) renderTravel(); renderPayrun(); renderPerf(); renderHome(); renderInbox(); renderPayslipsPage(); renderDirectory(); renderDocs(); renderHrDocs(); renderMyDocs(); renderOnboard(); renderMyLetters(); renderMyExit(); renderLife(); renderDrivePanel(); renderAssets(); renderMyAssets(); renderHelp(); renderLoans(); renderEngage(); renderGoals(); renderFeedback(); renderCalib(); navBadges(); }
+  if (!$("#v-travel").hidden && !$("#v-travel").contains(document.activeElement)) renderTravel(); if (!$("#v-claims").hidden && !$("#v-claims").contains(document.activeElement)) renderClaims(); renderPayrun(); renderPerf(); renderHome(); renderInbox(); renderPayslipsPage(); renderDirectory(); renderDocs(); renderHrDocs(); renderMyDocs(); renderOnboard(); renderMyLetters(); renderMyExit(); renderLife(); renderDrivePanel(); renderAssets(); renderMyAssets(); renderHelp(); renderLoans(); renderEngage(); renderGoals(); renderFeedback(); renderCalib(); navBadges(); }
 
 // ---------- subscriptions ----------
 let unsubCur = null;
@@ -4762,7 +4782,7 @@ async function init(){
     }, () => {});
     db.doc(`decisions/${S.uid}`).onSnapshot(s => { S.dec = s.data() || {}; renderAll(); }, () => {});
     subPerf();
-    db.doc(`finance/${S.uid}`).onSnapshot(s => { S.myFin = s.data() || null; renderTravel(); renderHome(); }, () => {});
+    db.doc(`finance/${S.uid}`).onSnapshot(s => { S.myFin = s.data() || null; renderTravel(); renderClaims(); renderHome(); }, () => {});
     if (S.owner) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
     else db.doc(`pay/${S.uid}`).onSnapshot(s => { S.myPay = S.payOn ? (s.data() || null) : null; renderPayslips(); renderHome(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
@@ -4846,7 +4866,8 @@ $("#axCsv").addEventListener("click", downloadAdminExpCsv);
 $("#axMonth").addEventListener("change", renderAdminExp); $("#axOfficeF").addEventListener("change", renderAdminExp);
 $("#axFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f || !assets) return; try { toast("Uploading…"); const r = await assets.upload(f); S.axFile = { id: r.id, url: r.url, name: f.name.slice(0, 60) }; $("#axFileName").textContent = f.name; toast("Bill attached"); } catch { toast("Couldn't upload. Paste a Drive link instead."); } e.target.value = ""; });
 $("#trCsvMonth").value = S.today.slice(0, 7);
-$("#trCsv").addEventListener("click", downloadClaimsCsv);
+$("#trCsv").addEventListener("click", () => downloadClaimsCsv(false));
+$("#clCsv").addEventListener("click", () => downloadClaimsCsv(true));
 $("#prMonth").value = S.prYM;
 $("#prMonth").addEventListener("change", e => { if (!e.target.value) return; S.prYM = e.target.value; S.prDoc = null; S.prMonths = {}; S.pc = null; subPayrun(); loadPrMonths(); renderPayrun(); });
 $("#prRefresh").addEventListener("click", loadPrMonths);
