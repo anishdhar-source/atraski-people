@@ -1592,6 +1592,9 @@ tbody tr:hover td{background:color-mix(in srgb, var(--brass) 5%, var(--surface))
 .tnode.hit{border-color:var(--brass);background:var(--brass-soft)}
 /* phone tab bar */
 @media (max-width:900px){ .tabbar [aria-current="page"]{color:var(--brass-ink)} .topbar{padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px} }
+
+/* Account area (name, Access, Sign out) stays pinned to the bottom of the menu, however long the menu is. */
+.side-foot{position:sticky;bottom:calc(-14px - env(safe-area-inset-bottom,0px));margin:auto -12px calc(-14px - env(safe-area-inset-bottom,0px));padding:12px 20px calc(14px + env(safe-area-inset-bottom,0px));background:var(--side);z-index:3;box-shadow:0 -10px 18px -12px rgba(0,0,0,.55)}
 </style>
 <script>
 (() => {
