@@ -679,6 +679,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="ng"><div class="ngroup">Admin</div>
         <a href="#life" data-route="life" data-icon="team" hidden>Hiring &amp; exits</a>
         <a href="#people" data-route="people" data-icon="idcard" hidden>Employee records</a>
+        <a href="#adminexp" data-route="adminexp" data-icon="banknote" hidden>Admin expenses</a>
         <a href="#assets" data-route="assets" data-icon="banknote" hidden>Assets</a>
         <a href="#reports" data-route="reports" data-icon="book" hidden>Reports</a>
         <a href="#org" data-route="org" data-icon="org" hidden>Structure</a>
@@ -941,6 +942,31 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
 </section>
 
   <!-- ASSETS -->
+  <section id="v-adminexp" class="stack" hidden>
+    <div class="panel stack">
+      <div><span class="eyebrow">Company spend · not employee claims</span><h2>Record an admin expense</h2></div>
+      <div class="meta">Office running costs Atraski pays directly: rent, electricity, internet, housekeeping, pantry, stationery, repairs, subscriptions and so on. Employees who paid out of pocket claim under Travel &amp; expenses instead. Only the CEO, HR Admin and Finance Admin see this page.</div>
+      <div class="fgrid">
+        <label class="f">Date<input type="date" id="axDate"></label>
+        <label class="f">Category<select id="axCat"></select></label>
+        <label class="f">Office<select id="axOffice"></select></label>
+        <label class="f">Paid to (vendor)<input id="axVendor" placeholder="e.g. Airtel, landlord, Blinkit"></label>
+        <label class="f">Amount (₹)<input type="number" min="0" id="axAmt"></label>
+        <label class="f">Paid by<select id="axMode"><option>Bank transfer</option><option>UPI</option><option>Company card</option><option>Petty cash</option><option>Cheque</option><option>Not paid yet</option></select></label>
+        <label class="f">Invoice / bill no.<input id="axBillNo" placeholder="Optional"></label>
+        <label class="f">Bill link (Drive)<input id="axLink" placeholder="Paste a Drive link, or attach below"></label>
+      </div>
+      <label class="f">Details<input id="axDesc" placeholder="e.g. December broadband, CR Park office"></label>
+      <div class="row"><button class="btn primary" id="axAdd" type="button">Add expense</button><label class="btn" id="axAttachWrap" style="cursor:pointer">Attach bill<input type="file" id="axFile" accept="image/*,application/pdf" hidden></label><span class="muted" id="axFileName" style="font-size:12.5px"></span></div>
+    </div>
+    <div class="panel stack">
+      <div class="row between"><div><span class="eyebrow">Register</span><h2>Admin expenses</h2></div>
+        <div class="row"><input type="month" id="axMonth" aria-label="Month" style="width:auto"><select id="axOfficeF" aria-label="Office filter" style="width:auto"></select><button class="btn sm" id="axCsv" type="button">Download CSV</button></div></div>
+      <div class="row" id="axTotals"></div>
+      <div class="tbl-wrap"><table style="min-width:900px"><thead><tr><th>Date</th><th>Category</th><th>Office</th><th>Paid to</th><th>Details</th><th>Paid by</th><th>Bill</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody id="axBody"></tbody></table></div>
+    </div>
+  </section>
+
   <section id="v-assets" class="stack" hidden>
     <div class="panel stack">
       <div><span class="eyebrow">ATR-HR-07 · company assets</span><h2>Add an asset</h2></div>
@@ -1051,10 +1077,10 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <div id="trChecks" class="flags"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn primary" id="trSubmit" type="button">Ask for approval</button></div>
         <div class="stack" style="border-top:1px solid var(--line);padding-top:14px;gap:10px">
-          <div><span class="eyebrow">No travel involved</span><h2>Admin &amp; miscellaneous expenses</h2></div>
-          <div class="meta">Office supplies, printing, courier, pantry, small repairs, software or anything else you paid for work. No pre-approval step: add the bills, your manager approves, finance verifies, and it's paid in the next pay run.</div>
+          <div><span class="eyebrow">No travel involved</span><h2>Miscellaneous expenses</h2></div>
+          <div class="meta">Something you paid for work out of your own pocket that isn't travel. Office running costs (rent, bills, pantry, stationery) are recorded by Admin, not claimed. No pre-approval step: add the bills, your manager approves, finance verifies, and it's paid in the next pay run.</div>
           <div class="fgrid">
-            <label class="f">Type<select id="exCat"><option value="admin">Admin &amp; office expense</option><option value="misc">Miscellaneous expense</option></select></label>
+            <label class="f">Type<select id="exCat"><option value="misc">Miscellaneous expense</option></select></label>
             <label class="f">Client / project (optional)<input id="exClient" placeholder="If it's for a client or project"></label>
           </div>
           <label class="f">What it's for<input id="exReason" placeholder="e.g. Printer ink and A4 paper for Delhi office"></label>
@@ -2953,6 +2979,64 @@ function renderMyAssets(){
       ack ? h("span", { class:"pill c-approved", text:"Acknowledged" }) : h("button", { class:"btn sm primary", type:"button", onclick: async () => { try { await upsert(`assetack/${S.uid}`, { [aid]: Date.now() }, Object.keys(S.myAssetAck || {}).length > 0); toast("Thanks, acknowledged"); } catch { toast("Couldn't save."); } }, text:"I have it" })); }));
 }
 // =====================================================================================
+// ADMIN EXPENSES (adminexp/<YYYY-MM> · items:{ id:{ d, cat, office, vendor, desc, amt, mode, billNo, bill, link, by, at, deleted } })
+// Company spend recorded by the CEO, HR Admin or Finance Admin. Separate from employee claims; not paid through the pay run.
+// =====================================================================================
+const AXCAT = ["Rent", "Electricity & water", "Internet & phone", "Housekeeping & cleaning", "Pantry & refreshments", "Office supplies & stationery", "Printing & courier",
+  "Repairs & maintenance", "Software & subscriptions", "Security", "Furniture & equipment", "Government fees & licences", "Bank charges", "Events & team activities", "Miscellaneous"];
+const canAdminExp = () => !S.viewAs.role && !!(S.owner || S.hr || S.finance);
+Object.assign(S, { adminExp:{}, axFile:null });
+const officeName = id => ((P.offices || []).find(o => o.id === id) || {}).n || (id === "other" ? "Other / company-wide" : id || "—");
+const axRows = ym => Object.entries((S.adminExp[ym] || {}).items || {}).filter(([, x]) => !x.deleted).map(([id, x]) => ({ id, ...x }));
+async function addAdminExp(){
+  const v = k => $(k).value.trim(), d = v("#axDate") || S.today, amt = Math.round(Number(v("#axAmt")) || 0), ym = d.slice(0, 7);
+  if (!amt) { toast("Enter the amount."); return; }
+  if (!v("#axVendor")) { toast("Who was it paid to?"); return; }
+  if (!v("#axDesc")) { toast("Add a line on what it was for."); return; }
+  const it = { d, cat: $("#axCat").value, office: $("#axOffice").value, vendor: v("#axVendor").slice(0, 80), desc: v("#axDesc").slice(0, 200), amt, mode: $("#axMode").value,
+    billNo: v("#axBillNo").slice(0, 40), link: v("#axLink").slice(0, 300), bill: S.axFile || null, by: S.uid, at: Date.now() };
+  try { await upsert(`adminexp/${ym}`, { items: { [newId()]: it } }, !!S.adminExp[ym]);
+    ["#axVendor","#axAmt","#axBillNo","#axLink","#axDesc"].forEach(k => $(k).value = ""); S.axFile = null; $("#axFileName").textContent = "";
+    if ($("#axMonth").value !== ym) $("#axMonth").value = ym; if (document.activeElement) document.activeElement.blur(); toast(`Added ${inr(amt)} to ${ymLabel(ym)}`); setTimeout(renderAdminExp, 300); }
+  catch { toast("Couldn't save the expense."); }
+}
+async function delAdminExp(ym, id){
+  if (!confirm("Remove this expense from the register?")) return;
+  try { await enqueue(() => db.doc(`adminexp/${ym}`).update({ items: { [id]: { deleted: true, delBy: S.uid, delAt: Date.now() } } })); toast("Removed"); setTimeout(renderAdminExp, 300); } catch { toast("Couldn't remove it."); }
+}
+function renderAdminExp(){
+  const v = $("#v-adminexp"); if (!v || v.hidden) return;
+  if (v.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest(".fgrid")) return;
+  if (!$("#axCat").options.length) $("#axCat").replaceChildren(...AXCAT.map(c => h("option", { text:c })));
+  const offs = [...(P.offices || []).map(o => [o.id, o.n]), ["other", "Other / company-wide"]];
+  if ($("#axOffice").options.length !== offs.length) { $("#axOffice").replaceChildren(...offs.map(([id, n]) => h("option", { value:id, text:n }))); $("#axOfficeF").replaceChildren(h("option", { value:"", text:"All offices" }), ...offs.map(([id, n]) => h("option", { value:id, text:n }))); }
+  if (!$("#axDate").value) $("#axDate").value = S.today;
+  if (!$("#axMonth").value) $("#axMonth").value = ymOf(S.today);
+  $("#axAttachWrap").hidden = !assets;
+  const ym = $("#axMonth").value, of = $("#axOfficeF").value, rows = axRows(ym).filter(x => !of || x.office === of).sort((a, b) => (b.d || "").localeCompare(a.d || "") || b.at - a.at);
+  const total = rows.reduce((a, x) => a + x.amt, 0), byCat = {};
+  for (const x of rows) byCat[x.cat] = (byCat[x.cat] || 0) + x.amt;
+  const prevYm = ymOf(addDays(ym + "-01", -1)), prev = axRows(prevYm).filter(x => !of || x.office === of).reduce((a, x) => a + x.amt, 0);
+  $("#axTotals").replaceChildren(h("span", { class:"pill c-office", text:`${ymLabel(ym)} total ${inr(total)}` }), h("span", { class:"pill", text:`${ymLabel(prevYm)} ${inr(prev)}` }),
+    h("span", { class:"pill" + (rows.some(x => x.mode === "Not paid yet") ? " c-pending" : ""), text:`${rows.filter(x => x.mode === "Not paid yet").length} unpaid` }),
+    ...Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, a]) => h("span", { class:"pill", text:`${c} ${inr(a)}` })));
+  $("#axBody").replaceChildren(...(rows.length ? rows.map(x => h("tr", null,
+    h("td", { class:"mono", text: dLabel(x.d) }), h("td", { text: x.cat }), h("td", { text: officeName(x.office) }), h("td", { text: x.vendor }),
+    h("td", null, x.desc, h("div", { class:"meta", text:`Added by ${x.by === S.uid ? "you" : nameOf(x.by)}${x.billNo ? " · bill " + x.billNo : ""}` })),
+    h("td", null, h("span", { class:"pill" + (x.mode === "Not paid yet" ? " c-pending" : ""), text: x.mode })),
+    h("td", null, x.bill ? h("a", { href:x.bill.url, target:"_blank", rel:"noopener", text:"Bill" }) : x.link ? h("a", { href:x.link, target:"_blank", rel:"noopener", text:"Bill link" }) : h("span", { class:"flag red", text:"No bill" })),
+    h("td", { class:"mono", style:"text-align:right", text: inr(x.amt) }),
+    h("td", null, h("button", { class:"btn sm bad", type:"button", "aria-label":"Remove", onclick: () => delAdminExp(ym, x.id), text:"✕" }))))
+    : [h("tr", null, h("td", { colspan:"9", class:"muted", text:`No admin expenses recorded for ${ymLabel(ym)}${of ? " in this office" : ""}.` }))]));
+}
+async function downloadAdminExpCsv(){
+  if (!downloads) { toast("Downloads aren't available here."); return; }
+  const ym = $("#axMonth").value || ymOf(S.today), esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Date","Category","Office","Paid to","Details","Paid by","Bill no.","Bill","Amount (₹)","Added by"].map(esc).join(",")];
+  for (const x of axRows(ym).sort((a, b) => (a.d || "").localeCompare(b.d || ""))) rows.push([x.d, x.cat, officeName(x.office), x.vendor, x.desc, x.mode, x.billNo, x.bill ? x.bill.url : x.link, x.amt, nameOf(x.by)].map(esc).join(","));
+  try { await downloads.save({ filename: `atraski-admin-expenses-${ym}.csv`, data: rows.join("\n") }); toast("Saved"); } catch (e) { if (e && e.code !== "declined") toast("Couldn't save the file."); }
+}
+// =====================================================================================
 // HELP DESK (tickets/<uid> · items:{ tid:{ cat, subject, status, at, thread:[{ by, at, text, file }] } })
 // =====================================================================================
 async function sendTicket(){
@@ -3473,7 +3557,7 @@ let assets = null;
 // ======================================================================
 const TCAT = { client:"Client engagement", interoffice:"Inter-office coordination", production:"Production & field ops", expansion:"Operational expansion" };
 const TMODE = { local: { metro:"Metro", bus:"Bus", auto:"Auto", cab:"Cab", own:"Own vehicle" }, intercity: { train:"Train", bus:"Bus", flight:"Flight", cab:"Cab", own:"Own vehicle" } };
-const ECAT = { local:"Local travel", intercity:"Inter-city ticket", lodging:"Lodging (room + taxes, per night)", logistics:"Production logistics", admin:"Admin & office (supplies, printing, courier, pantry, repairs)", misc:"Miscellaneous", other:"Other" };
+const ECAT = { local:"Local travel", intercity:"Inter-city ticket", lodging:"Lodging (room + taxes, per night)", logistics:"Production logistics", misc:"Miscellaneous", other:"Other" };
 const EXCAT = { admin:"Admin & office expense", misc:"Miscellaneous expense" };   // claims with no trip: trips[tid].exp = true
 const tripsOf = id => Object.entries((rootOf(id) && rootOf(id).trips) || {}).map(([tid, t]) => ({ tid, ...t })).sort((a, b) => (b.at || 0) - (a.at || 0));
 S.finDec = {}; S.myFin = null;
@@ -4605,18 +4689,20 @@ function route(){
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
+  if (canAdminExp()) allowed.push("adminexp");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
   $("#onbGate").hidden = !mustOnboard();
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
-  for (const v of ["home","inbox","me","travel","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  for (const v of ["home","inbox","me","travel","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
   if (r === "team") loadReport();
   if (r === "travel") renderTravel();
+  if (r === "adminexp") renderAdminExp();
   if (r === "perf") { renderPerf(); renderGoals(); renderFeedback(); renderCalib(); }
   if (r === "onboard") { S.obForm = false; renderOnboard(); renderMyLetters(); renderMyExit(); }
   if (r === "life") { refreshAccounts(true); renderLife(); }
@@ -4707,6 +4793,7 @@ async function init(){
     db.doc(`loanreq/${S.uid}`).onSnapshot(s => { S.myLoanReq = (s.data() && s.data().items) || {}; renderLoans(); }, () => {});
     db.doc(`loans/${S.uid}`).onSnapshot(s => { S.myLoanAct = (s.data() && s.data().items) || {}; renderLoans(); }, () => {});
   }
+  if (S.owner || S.hr || S.finance) db.collection("adminexp").onSnapshot(qs => { S.adminExp = {}; for (const d of qs.docs) S.adminExp[d.id] = d.data(); renderAdminExp(); }, () => {});
   if (S.admin || S.finance) { db.doc("assetreg/main").onSnapshot(s => { S.assetReg = (s.data() && s.data().items) || {}; S.assetRegExists = s.exists; renderAssets(); renderLife(); }, () => {}); }
   if (S.admin) db.collection("assetack").onSnapshot(qs => { S.assetAck = {}; for (const d of qs.docs) S.assetAck[d.id] = d.data(); renderAssets(); }, () => {});
   if (canCirculate()) db.collection("tickets").onSnapshot(qs => { S.tickets = {}; for (const d of qs.docs) S.tickets[d.id] = d.data(); renderHelp(); renderInbox(); navBadges(); }, () => {});
@@ -4754,6 +4841,10 @@ $("#trStart").value = addDays(S.today, 4); $("#trEnd").value = addDays(S.today, 
 ["#trScope","#trMode","#trCabWhy","#trStart","#trEnd","#trEst","#trCat"].forEach(id => $(id).addEventListener("change", () => { if (id === "#trStart" && $("#trEnd").value < $("#trStart").value) $("#trEnd").value = $("#trStart").value; fillTripForm(); }));
 $("#trSubmit").addEventListener("click", submitTrip);
 $("#exNew").addEventListener("click", newExpense);
+$("#axAdd").addEventListener("click", addAdminExp);
+$("#axCsv").addEventListener("click", downloadAdminExpCsv);
+$("#axMonth").addEventListener("change", renderAdminExp); $("#axOfficeF").addEventListener("change", renderAdminExp);
+$("#axFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f || !assets) return; try { toast("Uploading…"); const r = await assets.upload(f); S.axFile = { id: r.id, url: r.url, name: f.name.slice(0, 60) }; $("#axFileName").textContent = f.name; toast("Bill attached"); } catch { toast("Couldn't upload. Paste a Drive link instead."); } e.target.value = ""; });
 $("#trCsvMonth").value = S.today.slice(0, 7);
 $("#trCsv").addEventListener("click", downloadClaimsCsv);
 $("#prMonth").value = S.prYM;

@@ -10,3 +10,6 @@
 -- hr_team: level 3 (company-wide attendance and approvals) but not is_hr (no documents, hiring, exits, archive).
 -- finance_team: is_finance (claims, invoices) but not is_fin_head (no pay-run check, no loan records).
 -- Only the CEO can grant/remove these roles; naming a new coordinator moves the previous one to the team.
+
+-- admin_expenses_register (applied 3 Dec 2026): adminexp/<YYYY-MM> readable and writable by owner, HR Admin (hr) and Finance (finance roles) only.
+--   can_read / can_write: when 'adminexp' then return l >= 4 or hr or fin;
