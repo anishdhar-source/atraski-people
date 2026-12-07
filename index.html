@@ -1231,7 +1231,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     <div class="panel stack" id="pcPanel"></div>
     <div class="panel stack" id="prMain">
       <div class="row between">
-        <div><span class="eyebrow">CEO only · finance sees it only when you send it for a check</span><h2 id="prTitle">Pay run</h2></div>
+        <div><span class="eyebrow" id="prEyebrow">CEO only · finance sees it only when you send it for a check</span><h2 id="prTitle">Pay run</h2></div>
         <div class="row">
           <input type="month" id="prMonth" aria-label="Pay run month" style="width:auto">
           <span class="pill" id="prStatus"></span>
@@ -1944,6 +1944,14 @@ function evalDay(ds, rec, appr, joined, id){
     if (lv.kind === "full") { const isPaid = idx >= 0 && idx < paid; return { ...base, sandwich: swDay, code: isPaid ? "leave" : "lwp", label: isPaid ? ltShort(t, lv.from) + (halfPay < 1 ? " · half pay" : "") + sb : (t === "unpaid" ? "Unpaid leave" : "LWP · over balance") + sb, paidLeave: isPaid ? halfPay : 0, lwp: isPaid ? 1 - halfPay : 1 }; }
     const isPaid = paid >= .5; return { ...base, code: isPaid ? "halfleave" : "lwp", label: isPaid ? (halfPay < 1 ? "Half-day sick leave · half pay" : "Half-day leave") : "Half-day LWP", paidLeave: isPaid ? .5 * halfPay : 0, lwp: isPaid ? .5 * (1 - halfPay) : .5 };
   }
+  { const fx = id ? (decOf(id) || {})["fix_" + ds] : null;
+    if (fx && fx.st && !(joined && ds < joined) && ds <= today) {
+      const fb = { ...base, has:true, open:false, edited:false, late:false, uwfh:false, fixed:fx, notes:[...notes, `HR: ${fx.note || "corrected"}`] };
+      if (fx.st === "office") return { ...fb, mode:"office", code:"office", label:"Office · HR corrected", worked:1 };
+      if (fx.st === "wfh") return { ...fb, mode:"wfh", code:"wfh", label:"WFH · HR corrected", worked:1 };
+      if (fx.st === "half") return { ...fb, mode: mode || "office", code:"half", label:"½ day · ½ LOP (HR)", worked:.5, lwp:.5 };
+      if (fx.st === "absent") return { ...base, late:false, uwfh:false, fixed:fx, code:"absent", label:"Absent · LWP (HR)", lwp:1, notes:[...notes, `HR: ${fx.note || "marked absent"}`] };
+    } }
   if (!has) {
     if (joined && ds < joined) return { ...base, code:"upcoming", label:"" };
     { const ts = trackStart(id); if (ts && ds < ts) return { ...base, code:"upcoming", label: ds < today ? "Before Atraski People" : "" }; }
@@ -2036,7 +2044,7 @@ function renderRole(){
   else if (rr === "admin" && S.viewAs.role === "employee") desc = "Previewing the employee view with your own attendance.";
   $("#roleDesc").textContent = desc;
   $("#roleband").classList.toggle("show", rr === "admin" && !!S.viewAs.role);
-  { const ta = document.querySelector('nav a[data-route="team"]'); let lb = ta.querySelector(".lbl"); if (!lb) { [...ta.childNodes].forEach(n => { if (n.nodeType === 3) n.remove(); }); lb = h("span", { class:"lbl" }); ta.append(lb); } lb.textContent = role === "admin" ? "Overview" : "My team"; }
+  { const ta = document.querySelector('nav a[data-route="team"]'); let lb = ta.querySelector(".lbl"); if (!lb) { [...ta.childNodes].forEach(n => { if (n.nodeType === 3) n.remove(); }); lb = h("span", { class:"lbl" }); ta.append(lb); } lb.textContent = role === "admin" ? "Team attendance" : "My team"; }
   const va = $("#viewAs");
   va.hidden = rr !== "admin";
   if (rr === "admin" && !(va.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) {
@@ -2439,10 +2447,41 @@ function renderReport(){
     h("td", { style:"text-align:left;font-family:var(--f-body)" }, flagsEl(s.flags.filter(f => f.red)) || "—")))
     : [h("tr", null, h("td", { colspan:"16", class:"muted", text:"No employees to show for this filter yet." }))]));
   const det = $("#detail");
+  if (det.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
   if (S.rpSel && S.team[S.rpSel] && scopeIds().includes(S.rpSel)) {
     const s = summarize(S.rpYM, S.rpDocs[S.rpSel], S.rpSel), cal = h("div", { class:"cal" }); calendar(cal, S.rpYM, s);
-    det.replaceChildren(h("h3", { text: `${nameOf(S.rpSel)} · ${ymLabel(S.rpYM)}` }), flagsEl(s.flags) || "", cal);
+    det.replaceChildren(h("h3", { text: `${nameOf(S.rpSel)} · ${ymLabel(S.rpYM)}` }), flagsEl(s.flags) || "", cal, canFixAtt() ? attFixPanel(S.rpSel, s) : "");
   } else det.replaceChildren();
+}
+// ---------- HR attendance correction: decisions/<uid>.fix_<date> = { st: office|wfh|half|absent, note, by, at } ----------
+const canFixAtt = () => !S.viewAs.role && (S.owner || S.hr);
+const FIX_ST = [["office", "Present · office"], ["wfh", "Present · WFH (approved)"], ["half", "Half day (½ LOP)"], ["absent", "Absent (LOP)"]];
+function attFixPanel(id, s){
+  const lockedYM = S.prDoc && S.prYM === S.rpYM && S.prDoc.status === "locked";
+  const dIn = h("input", { type:"date", min: `${S.rpYM}-01`, max: [`${S.rpYM}-${pad(daysIn(S.rpYM))}`, S.today].sort()[0], style:"width:auto" });
+  const stSel = h("select", { style:"width:auto" }, ...FIX_ST.map(([v, t]) => h("option", { value:v, text:t })));
+  const note = h("input", { placeholder:"Reason (required), e.g. forgot to punch, client visit confirmed", maxlength:"160", style:"flex:1;min-width:220px" });
+  const fixes = s.days.filter(e => e.fixed);
+  return h("div", { class:"panel stack", style:"margin-top:10px" },
+    h("div", null, h("span", { class:"eyebrow", text:"HR Admin and CEO" }), h("h3", { style:"margin:2px 0 0", text:"Correct attendance" })),
+    h("p", { class:"muted", style:"margin:0;font-size:13px;max-width:80ch", text:"Use this when a punch is missing or wrong: forgot to punch, phone problem, client visit, or an absence the employee didn't report. It overrides the punch record for that day and flows straight into the pay run. For leave, ask the employee to apply (or approve their request) so balances stay right." }),
+    lockedYM ? h("div", { class:"banner", text:"This month's pay run is locked. Corrections still show here, but the locked payslips won't change unless the CEO reopens the pay run." }) : "",
+    h("div", { class:"row", style:"gap:8px;flex-wrap:wrap" }, dIn, stSel, note,
+      h("button", { class:"btn sm primary", type:"button", onclick: () => saveAttFix(id, dIn.value, stSel.value, note.value), text:"Save correction" })),
+    fixes.length ? h("div", { class:"stack", style:"gap:6px" }, ...fixes.map(e => h("div", { class:"item" },
+      h("div", { style:"flex:1;min-width:0" }, h("b", { text:`${dLabel(e.ds)} · ${(FIX_ST.find(x => x[0] === e.fixed.st) || [, e.fixed.st])[1]}` }),
+        h("div", { class:"meta muted", text:`${e.fixed.note || ""} · by ${nameOf(e.fixed.by) || "HR"} on ${dLong(ymd(new Date(e.fixed.at || Date.now())))}` })),
+      h("button", { class:"btn sm bad", type:"button", onclick: () => saveAttFix(id, e.ds, null), text:"Undo" })))) : h("div", { class:"muted", style:"font-size:13px", text:"No corrections this month." }));
+}
+async function saveAttFix(id, ds, st, note){
+  if (!canFixAtt() || !db) return;
+  if (!ds) { toast("Pick the date to correct."); return; }
+  if (ds > S.today) { toast("You can only correct days up to today."); return; }
+  if (st && String(note || "").trim().length < 4) { toast("Add a short reason so the record shows why it was changed."); return; }
+  if (st && offReason(ds, id)) { toast(`${dLabel(ds)} is a holiday or weekly off. Nothing to correct.`); return; }
+  const ref = db.doc(`decisions/${id}`), body = { ["fix_" + ds]: st ? { st, note: String(note).trim().slice(0, 160), by: S.uid, at: Date.now() } : null };
+  try { await enqueue(() => S.teamDec[id] ? ref.update(body) : ref.set(body)); toast(st ? `${nameOf(id)} · ${dLabel(ds)} corrected` : "Correction removed"); }
+  catch { toast("Couldn't save the correction."); }
 }
 let rpTimer = null; function scheduleReport(){ clearTimeout(rpTimer); rpTimer = setTimeout(loadReport, 400); }
 // Every punch for the month: one row per punch session, plus one row for each working day with no punch (leave, absence, holiday).
@@ -3965,16 +4004,17 @@ async function decideTrip(uid, t, stage, s, note){
 // ======================================================================
 // PAY RUN  (owner only)   pay/<uid> = { salary, cycle, slips:{ym:{...}} }   payruns/<ym> = { status, rows, final }
 // ======================================================================
+const prAccess = () => !S.viewAs.role && (S.owner || S.hr);   // CEO and HR Admin prepare the pay run; only the CEO sets salaries, locks it and switches payslips
 S.pay = {}; S.myPay = null; S.prYM = shiftYM(ymOf(todayStr()), new Date().getDate() <= 15 ? -1 : 0); S.prDoc = null; S.prMonths = {};
 let unsubPr = null;
 function subPayrun(){
   subPayCheck();
-  if (!S.owner || !db) return;
+  if (!prAccess() || !db) return;
   if (unsubPr) unsubPr();
   unsubPr = db.doc(`payruns/${S.prYM}`).onSnapshot(s => { S.prDoc = s.data() || null; S.prExists = s.exists; renderPayrun(); }, () => {});
 }
 async function loadPrMonths(){
-  if (!S.owner || !db) return;
+  if (!prAccess() || !db) return;
   const ym = S.prYM, ids = Object.keys(S.team);
   try { const snaps = await Promise.all(ids.map(id => db.doc(`att/${id}/months/${ym}`).get())); if (ym === S.prYM) { S.prMonths = Object.fromEntries(ids.map((id, i) => [id, snaps[i].data() || null])); renderPayrun(); } }
   catch { toast("Couldn't load attendance for the pay run."); }
@@ -4018,7 +4058,7 @@ function payRow(id){
 async function savePrRow(id, patch){
   const ref = db.doc(`payruns/${S.prYM}`), payload = { rows: { [id]: patch } };
   try { await enqueue(() => S.prExists ? ref.update(payload) : ref.set({ status:"draft", ...payload })); }
-  catch { toast("Couldn't save. Only the owner can edit the pay run."); }
+  catch { toast("Couldn't save. Only the CEO and HR Admin can edit the pay run, and only the CEO once it's locked."); }
 }
 async function savePay(id, patch){
   const ref = db.doc(`pay/${id}`);
@@ -4047,8 +4087,10 @@ function renderPayHist(){
   S.phSig = ($("#phQ").value || "") + S.phYM;
 }
 function renderPayrun(){
-  if (!S.owner || $("#v-payrun").hidden) return;
+  if (!prAccess() || $("#v-payrun").hidden) return;
   renderPayHist();
+  for (const k of ["#prSwitch", "#prLock", "#prDrive"]) $(k).hidden = !S.owner;
+  $("#prEyebrow").textContent = S.owner ? "CEO and HR Admin · finance sees it only when it's sent for a check" : "HR Admin · prepare the figures and send to finance. Only the CEO sets salaries and locks the pay run.";
   if ($("#v-payrun").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== "prMonth") return;
   const ym = S.prYM, locked = S.prDoc && S.prDoc.status === "locked";
   $("#prTitle").textContent = `Pay run · ${ymLabel(ym)}`;
@@ -4069,7 +4111,7 @@ function renderPayrun(){
   $("#prBody").replaceChildren(...(rows.length ? rows.map(r => h("tr", null,
     h("td", null, h("div", { style:"font-weight:600", text: r.name }), h("div", { class:"meta muted", text: [r.code, r.pos].filter(Boolean).join(" · ") })),
     h("td", { text: ETYPE[r.etype].replace("Full-time employee", "Employee") }),
-    h("td", null, num(r.salary, v => savePay(r.id, { salary: v }), 100, r.locked)),
+    h("td", null, S.owner ? num(r.salary, v => savePay(r.id, { salary: v }), 100, r.locked) : h("span", { class:"mono", text: r.salary ? inr(r.salary) : "Not set" })),
     h("td", { text: r.working }),
     h("td", { text: num1(r.lopAtt) }),
     h("td", null, h("input", { type:"number", step:"0.5", value: r.adj || "", disabled: r.locked, title:"Add late deductions or corrections (days, can be negative)", onchange: e => savePrRow(r.id, { adjLop: Number(e.target.value) || 0 }), style:"width:70px;padding:5px 8px;font-size:12px" })),
@@ -4080,7 +4122,7 @@ function renderPayrun(){
     h("td", null, num(r.reimb, v => savePrRow(r.id, { reimb: v }), 80, r.locked)),
     h("td", null, num(r.incentive, v => savePrRow(r.id, { incentive: v }), 80, r.locked)),
     h("td", null, h("b", { class:"mono", text: inr(r.total) })),
-    h("td", null, h("select", { disabled: r.locked, onchange: e => savePay(r.id, { cycle: e.target.value }), style:"width:auto;padding:5px 8px;font-size:12px" }, h("option", { value:"10", selected: r.cycle === "10", text:"By 10th" }), h("option", { value:"15", selected: r.cycle === "15", text:"By 15th" }))),
+    h("td", null, h("select", { disabled: r.locked || !S.owner, onchange: e => savePay(r.id, { cycle: e.target.value }), style:"width:auto;padding:5px 8px;font-size:12px" }, h("option", { value:"10", selected: r.cycle === "10", text:"By 10th" }), h("option", { value:"15", selected: r.cycle === "15", text:"By 15th" }))),
     h("td", null, h("select", { onchange: e => setPayStatus(r, e.target.value), style:"width:auto;padding:5px 8px;font-size:12px" }, ...["Pending","Paid","Hold"].map(x => h("option", { selected: r.status === x, text:x }))),
       r.status === "Paid" ? h("input", { type:"date", value: r.paidOn, onchange: e => setPayStatus(r, "Paid", e.target.value), style:"width:auto;padding:4px 6px;font-size:11px;margin-top:4px" }) : null),
     h("td", { style:"text-align:left;font-family:var(--f-body)" }, flagsEl(r.checks) || h("span", { class:"pill c-approved", text:"OK" }))))
@@ -4100,13 +4142,13 @@ function pcRowsNow(){ const out = {}; for (const r of payIds().map(payRow).filte
 function pcState(){
   const pc = S.pc; if (!pc || !pc.sentAt) return { k:"none", label:"Not sent to finance", pill:"" };
   const f = pc.fin || {};
-  if (S.owner && !(S.prDoc && S.prDoc.status === "locked") && Object.keys(S.prMonths || {}).length && pcSig(pcRowsNow()) !== pc.sig) return { k:"stale", label:"Figures changed since you sent it", pill:"c-absent" };
+  if (prAccess() && !(S.prDoc && S.prDoc.status === "locked") && Object.keys(S.prMonths || {}).length && pcSig(pcRowsNow()) !== pc.sig) return { k:"stale", label:"Figures changed since you sent it", pill:"c-absent" };
   if (f.s === "approved") return { k:"approved", label:`Approved by finance${f.by ? " · " + nameOf(f.by) : ""}`, pill:"c-approved" };
   if (f.s === "query") return { k:"query", label:"Finance has queries", pill:"c-absent" };
   return { k:"pending", label:"Waiting for finance", pill:"c-pending" };
 }
 function subPayCheck(){
-  if (!db || !(S.owner || S.finHead)) return;
+  if (!db || !(S.owner || S.hr || S.finHead)) return;
   if (S.finHead && !S.owner) {   // finance coordinator: watch every check, open the one waiting for them
     if (unsubPc) { S.pc = (S.pcAll || {})[S.prYM] || null; return; }
     unsubPc = db.collection("paycheck").onSnapshot(qs => { S.pcAll = {}; for (const d of qs.docs) S.pcAll[d.id] = d.data();
@@ -4119,7 +4161,7 @@ function subPayCheck(){
   unsubPc = db.doc(`paycheck/${ym}`).onSnapshot(s => { if (ym !== S.prYM) return; S.pc = s.data() || null; S.pcExists = s.exists; renderPayrun(); renderPayCheck(); renderInbox(); navBadges(); }, () => {});
 }
 async function sendPayCheck(){
-  if (!S.owner) return;
+  if (!prAccess()) return;
   const rows = pcRowsNow(); if (!Object.keys(rows).length) { toast("Set at least one salary first."); return; }
   const body = { ym: S.prYM, rows, sig: pcSig(rows), sentAt: Date.now(), sentBy: S.uid, fin: { s:"pending" } };
   try { await enqueue(() => db.doc(`paycheck/${S.prYM}`).set(body)); S.pc = body; renderPayCheck(); renderPayrun(); toast("Sent to finance for checking"); }
@@ -4137,18 +4179,18 @@ function renderPayCheck(){
   const pan = $("#pcPanel"); if (!pan || $("#v-payrun").hidden) return;
   if (pan.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   const finView = S.finance && !S.owner, pc = S.pc, st = pcState(), f = (pc && pc.fin) || {};
-  $("#prMain").hidden = finView; $("#prImportPanel").hidden = finView;
+  $("#prMain").hidden = finView; $("#prImportPanel").hidden = finView || !S.owner;
   const head = (title, extra) => h("div", { class:"row between" }, h("div", null, h("span", { class:"eyebrow", text: finView ? "Finance check · CEO and finance only" : "Finance check" }), h("h2", { text: title })), extra);
   if (!finView) {
-    if (!S.owner) { pan.hidden = true; return; }
+    if (!prAccess()) { pan.hidden = true; return; }
     pan.hidden = false;
     const rn = Object.entries(f.rowNotes || {});
     pan.replaceChildren(head(`Finance check · ${ymLabel(S.prYM)}`, h("span", { class:"pill " + st.pill, text: st.label })),
-      h("p", { class:"muted", style:"margin:0;font-size:13px;max-width:85ch", text: st.k === "none" ? "When the figures look right, send this month to finance. They check every row and approve it, or send queries back. Lock the pay run after they approve." :
-        st.k === "stale" ? "You changed figures after sending. Send it again so finance checks the latest numbers." : st.k === "approved" ? "Finance approved these figures. You can lock the pay run." :
+      h("p", { class:"muted", style:"margin:0;font-size:13px;max-width:85ch", text: st.k === "none" ? "When the figures look right, send this month to finance. They check every row and approve it, or send queries back. The CEO locks the pay run after they approve." :
+        st.k === "stale" ? "You changed figures after sending. Send it again so finance checks the latest numbers." : st.k === "approved" ? (S.owner ? "Finance approved these figures. You can lock the pay run." : "Finance approved these figures. The CEO locks the pay run.") :
         st.k === "query" ? "Finance sent queries. Fix the rows, then send it again." : `Sent ${dLong(ymd(new Date(pc.sentAt)))}. Finance hasn't answered yet.` }),
-      f.note ? h("div", { class:"banner", text:`Finance: ${f.note}` }) : null,
-      rn.length ? h("div", { class:"list" }, ...rn.map(([id, n]) => h("div", { class:"item" }, h("b", { text: (pc.rows[id] && pc.rows[id].name) || nameOf(id) }), h("span", { class:"meta", text: n })))) : null,
+      f.note ? h("div", { class:"banner", text:`Finance: ${f.note}` }) : "",
+      rn.length ? h("div", { class:"list" }, ...rn.map(([id, n]) => h("div", { class:"item" }, h("b", { text: (pc.rows[id] && pc.rows[id].name) || nameOf(id) }), h("span", { class:"meta", text: n })))) : "",
       h("div", { class:"row" }, h("button", { class:"btn sm" + (st.k === "none" || st.k === "stale" || st.k === "query" ? " primary" : ""), type:"button", onclick: sendPayCheck, text: st.k === "none" ? "Send to finance" : "Send again" })));
     return;
   }
@@ -4595,7 +4637,7 @@ function myTodos(){
   { const me = S.cur ? summarize(S.curYM, S.cur, S.uid) : null; if (me && me.late >= Number(P.lateWarn)) t.push({ t:`Written reminder: ${me.late} late marks this month (ATR-HR-02). Punch in by ${t12(P.flexTo)}.`, href:"#me", info:true }); }
   const ob = myOnb(), obs = ob ? ob.status || "draft" : null;
   if (obs !== "submitted" && obs !== "verified") t.unshift({ t: obs === "returned" ? `HR sent your onboarding details back${ob.hr && ob.hr.note ? ": " + ob.hr.note : ""}` : "Complete your onboarding details", href:"#onboard", red:true });
-  if (S.owner && S.pc && S.pc.sentAt && !(S.prDoc && S.prDoc.status === "locked")) { const pst = pcState(); if (pst.k === "query") t.push({ t:`Finance has queries on the ${ymLabel(S.prYM)} pay run`, href:"#payrun", red:true }); if (pst.k === "approved") t.push({ t:`Finance approved the ${ymLabel(S.prYM)} pay run. Lock it to release payslips.`, href:"#payrun" }); }
+  if (prAccess() && S.pc && S.pc.sentAt && !(S.prDoc && S.prDoc.status === "locked")) { const pst = pcState(); if (pst.k === "query") t.push({ t:`Finance has queries on the ${ymLabel(S.prYM)} pay run`, href:"#payrun", red:true }); if (pst.k === "approved") t.push({ t:`Finance approved the ${ymLabel(S.prYM)} pay run. ${S.owner ? "Lock it to release payslips." : "Waiting for the CEO to lock it."}`, href:"#payrun" }); }
   const pend = reqList(S.root, S.dec).filter(r => r.status === "pending").length;
   if (pend) t.push({ t:`${pend} of your request${pend === 1 ? " is" : "s are"} waiting for approval`, href:"#me", info:true });
   return t;
@@ -4874,7 +4916,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", freelancers:"Freelancer payouts", miscpay:"Miscellaneous payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", freelancers:"Freelancer payouts", miscpay:"Miscellaneous payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team attendance", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -4900,7 +4942,7 @@ $("#quickPunch").addEventListener("click", () => punch());
 // ---------- routing ----------
 function route(){
   const role = effRole();
-  const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.viewAs.role ? ["life"] : []), "people","org", ...(S.owner && !S.viewAs.role ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
+  const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.viewAs.role ? ["life"] : []), "people","org", ...((S.owner || S.hr) && !S.viewAs.role ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
   if (!S.payOn && !S.owner) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
@@ -4983,7 +5025,7 @@ async function init(){
     db.doc(`decisions/${S.uid}`).onSnapshot(s => { S.dec = s.data() || {}; renderAll(); }, () => {});
     subPerf();
     db.doc(`finance/${S.uid}`).onSnapshot(s => { S.myFin = s.data() || null; renderTravel(); renderClaims(); renderHome(); }, () => {});
-    if (S.owner) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
+    if (S.owner || S.hr) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
     else db.doc(`pay/${S.uid}`).onSnapshot(s => { S.myPay = S.payOn ? (s.data() || null) : null; renderPayslips(); renderHome(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
     else db.doc(`hrdocs/${S.uid}`).onSnapshot(s => { S.myDocs = s.data() || null; renderMyDocs(); }, () => {});
