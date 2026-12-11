@@ -282,7 +282,7 @@ async function openAccess(){
     error ? el("div", { text: error.message }) : el("div", { class: "depts" },
       dept("hr", "HR Admin", "hr@atraski.com", "Department login for HR work: employee records, logins and joining codes, documents, hiring, exits, letters, policies, leave approvals, attendance corrections, help desk, and preparing the pay run (salaries visible, not editable). It has no punch-in or payslips; the HR person punches in with their own employee login."),
       dept("finance", "Finance Admin", "finance@atraski.com", "Department login for finance work: travel claims and invoices, loans and advances, and checking the monthly pay run. It has no punch-in or payslips; the finance person punches in with their own employee login."),
-      dept("tech", "Tech Admin", "tech@atraski.com", "Login for your tech person to test and support the portal. Same rights as HR Admin: they can open every admin page and actually save, approve and correct things on real data. Salaries are visible in the pay run but only the CEO can change them, lock the pay run or switch payslips on. Remove it by setting a new password when testing is done.")),
+      dept("tech", "Tech Admin", "tech@atraski.com", "Login for your tech person to test and support the portal. Same rights as HR Admin (employee records, attendance and corrections, leave approvals, onboarding, travel, claims, payouts, admin expenses, assets, reports, policy settings), so they can test on real data. It never sees salaries: no pay run, payslips, hiring offers, letters or exit/F&F. Remove it by setting a new password when testing is done.")),
     isCEO ? el("p", { class: "hint", text: "When the HR, Tech or Finance person changes, set a new password here (and a new email if needed) and give it to the new person. Their own employee login is separate and stays theirs." }) : el("p", { class: "hint", text: "Only the CEO can manage the HR Admin, Tech Admin and Finance Admin logins." }),
     el("h3", { style: "margin:4px 0 0;font-size:15px", text: "Everyone" }),
     el("p", { class: "hint", text: "New sign-ups wait here with no access unless they used a joining code. Employee: their own attendance, leave, travel, reviews and payslips. Manager: also approves their team." }),
@@ -3510,7 +3510,7 @@ const RB = {
 S.rb = { set:"people", cols:null, out:null };
 function renderReports2(){
   const v = $("#v-reports"); if (!v || v.hidden) return;
-  const sets = Object.entries(RB).filter(([, d]) => (!d.owner || S.owner) && (!d.money || canAdminExp()) && (!d.hr || canCirculate()));
+  const sets = Object.entries(RB).filter(([, d]) => (!d.owner || S.owner) && (!d.money || canAdminExp()) && (!d.hr || (canCirculate() && !S.tech)));
   if (!$("#rbSet").options.length) { $("#rbSet").replaceChildren(...sets.map(([k, d]) => h("option", { value:k, text:d.label }))); $("#rbYM").value = ymOf(S.today); }
   const d = RB[S.rb.set], sample = (d.rows(d.month ? $("#rbYM").value : null) || [])[0] || {};
   $("#rbYM").disabled = !d.month;
@@ -4005,7 +4005,7 @@ async function decideTrip(uid, t, stage, s, note){
 // ======================================================================
 // PAY RUN  (owner only)   pay/<uid> = { salary, cycle, slips:{ym:{...}} }   payruns/<ym> = { status, rows, final }
 // ======================================================================
-const prAccess = () => !S.viewAs.role && (S.owner || S.hr);   // CEO and HR Admin prepare the pay run; only the CEO sets salaries, locks it and switches payslips
+const prAccess = () => !S.viewAs.role && (S.owner || (S.hr && !S.tech));   // Tech Admin never sees salaries   // CEO and HR Admin prepare the pay run; only the CEO sets salaries, locks it and switches payslips
 S.pay = {}; S.myPay = null; S.prYM = shiftYM(ymOf(todayStr()), new Date().getDate() <= 15 ? -1 : 0); S.prDoc = null; S.prMonths = {};
 let unsubPr = null;
 function subPayrun(){
@@ -4943,10 +4943,11 @@ $("#quickPunch").addEventListener("click", () => punch());
 // ---------- routing ----------
 function route(){
   const role = effRole();
-  const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.viewAs.role ? ["life"] : []), "people","org", ...((S.owner || S.hr) && !S.viewAs.role ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
+  const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.tech && !S.viewAs.role ? ["life"] : []), "people","org", ...(prAccess() ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
   if (!S.payOn && !S.owner) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
+  if (S.tech) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
   if (canAdminExp()) allowed.push("freelancers", "miscpay", "adminexp");
@@ -5026,7 +5027,7 @@ async function init(){
     db.doc(`decisions/${S.uid}`).onSnapshot(s => { S.dec = s.data() || {}; renderAll(); }, () => {});
     subPerf();
     db.doc(`finance/${S.uid}`).onSnapshot(s => { S.myFin = s.data() || null; renderTravel(); renderClaims(); renderHome(); }, () => {});
-    if (S.owner || S.hr) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
+    if (S.owner || (S.hr && !S.tech)) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
     else db.doc(`pay/${S.uid}`).onSnapshot(s => { S.myPay = S.payOn ? (s.data() || null) : null; renderPayslips(); renderHome(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
     else db.doc(`hrdocs/${S.uid}`).onSnapshot(s => { S.myDocs = s.data() || null; renderMyDocs(); }, () => {});
