@@ -21,7 +21,7 @@ const SB_KEY = "sb_publishable_9lZzAiUW_67brwNbQh8o7w_2hP8q-Vi";
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 let readyResolve; const ready = new Promise(r => readyResolve = r);
 const ctx = { uid: null, name: "", role: "pending" };
-const lvl = () => ({ owner: 4, hr: 3, hr_team: 3, admin: 3, member: 2, finance: 2, finance_team: 2 })[ctx.role] || 0;
+const lvl = () => ({ owner: 4, hr: 3, tech: 3, hr_team: 3, admin: 3, member: 2, finance: 2, finance_team: 2 })[ctx.role] || 0;
 
 // ---------- tiny DOM helper ----------
 function el(tag, props, ...kids){ const e = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c))); return e; }
@@ -197,7 +197,7 @@ const db = { doc: docRef, collection: colRef };
 const user = {
   isOwner: async () => ctx.role === "owner",
   canEdit: async () => lvl() >= 3,
-  can: async n => n === "data.write" ? lvl() >= 2 : n === "files.write" || n === "assets.write" ? lvl() >= 3 : n === "finance" ? (ctx.role === "finance" || ctx.role === "finance_team") : n === "finance_head" ? ctx.role === "finance" : n === "hr" ? ctx.role === "hr" : n === "hr_team" ? ctx.role === "hr_team" : false,
+  can: async n => n === "data.write" ? lvl() >= 2 : n === "files.write" || n === "assets.write" ? lvl() >= 3 : n === "finance" ? (ctx.role === "finance" || ctx.role === "finance_team") : n === "finance_head" ? ctx.role === "finance" : n === "hr" ? (ctx.role === "hr" || ctx.role === "tech") : n === "tech" ? ctx.role === "tech" : n === "hr_team" ? ctx.role === "hr_team" : false,
   id: async () => ctx.uid,
   name: async () => ctx.name,
   avatarUrl: async () => avatarOf(ctx.name, ctx.uid),
@@ -232,7 +232,7 @@ async function openAccess(){
   const old = document.getElementById("accessDlg"); if (old) old.remove();
   const { data, error } = await sb.rpc("list_members");
   const list = data || [], isCEO = ctx.role === "owner";
-  const label = { pending: "No access", member: "Employee", admin: "Manager", hr: "HR Admin login", hr_team: "HR team (old)", finance: "Finance Admin login", finance_team: "Finance team (old)", owner: "CEO" };
+  const label = { pending: "No access", member: "Employee", admin: "Manager", hr: "HR Admin login", tech: "Tech Admin login", hr_team: "HR team (old)", finance: "Finance Admin login", finance_team: "Finance team (old)", owner: "CEO" };
   const msg = el("div", { style: "font-size:13px;color:var(--muted,#5C6479);min-height:18px", role: "status" });
   const setRole = async (m, role, note) => {
     const { error: er } = await sb.from("members").update({ role }).eq("user_id", m.user_id);
@@ -266,7 +266,7 @@ async function openAccess(){
     box.append(el("p", { class: "hint", text: what }));
     return box;
   };
-  const deptRoles = ["hr", "hr_team", "finance", "finance_team", "owner"];
+  const deptRoles = ["hr", "hr_team", "tech", "finance", "finance_team", "owner"];
   const rows = list.map(m => {
     const fixed = deptRoles.includes(m.role) || m.user_id === ctx.uid;
     const cell = fixed ? el("span", { class: "tag", text: label[m.role] || m.role })
@@ -280,9 +280,10 @@ async function openAccess(){
     el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:12px" }, el("h2", { style: "margin:0;font-size:18px", text: "Who can use the portal" }),
       el("button", { type: "button", onclick: () => dlg.remove(), style: "border:1px solid var(--line,#DDE1E9);background:none;border-radius:8px;padding:6px 12px;cursor:pointer", text: "Close" })),
     error ? el("div", { text: error.message }) : el("div", { class: "depts" },
-      dept("hr", "HR Admin", "hr@atraski.com", "Department login for HR work: employee records, logins and joining codes, documents, hiring, exits, letters, policies, leave approvals and help desk. No salaries. It has no punch-in or payslips; the HR person punches in with their own employee login."),
-      dept("finance", "Finance Admin", "finance@atraski.com", "Department login for finance work: travel claims and invoices, loans and advances, and checking the monthly pay run. It has no punch-in or payslips; the finance person punches in with their own employee login.")),
-    isCEO ? el("p", { class: "hint", text: "When the HR or Finance person changes, set a new password here (and a new email if needed) and give it to the new person. Their own employee login is separate and stays theirs." }) : el("p", { class: "hint", text: "Only the CEO can manage the HR Admin and Finance Admin logins." }),
+      dept("hr", "HR Admin", "hr@atraski.com", "Department login for HR work: employee records, logins and joining codes, documents, hiring, exits, letters, policies, leave approvals, attendance corrections, help desk, and preparing the pay run (salaries visible, not editable). It has no punch-in or payslips; the HR person punches in with their own employee login."),
+      dept("finance", "Finance Admin", "finance@atraski.com", "Department login for finance work: travel claims and invoices, loans and advances, and checking the monthly pay run. It has no punch-in or payslips; the finance person punches in with their own employee login."),
+      dept("tech", "Tech Admin", "tech@atraski.com", "Login for your tech person to test and support the portal. Same rights as HR Admin: they can open every admin page and actually save, approve and correct things on real data. Salaries are visible in the pay run but only the CEO can change them, lock the pay run or switch payslips on. Remove it by setting a new password when testing is done.")),
+    isCEO ? el("p", { class: "hint", text: "When the HR, Tech or Finance person changes, set a new password here (and a new email if needed) and give it to the new person. Their own employee login is separate and stays theirs." }) : el("p", { class: "hint", text: "Only the CEO can manage the HR Admin, Tech Admin and Finance Admin logins." }),
     el("h3", { style: "margin:4px 0 0;font-size:15px", text: "Everyone" }),
     el("p", { class: "hint", text: "New sign-ups wait here with no access unless they used a joining code. Employee: their own attendance, leave, travel, reviews and payslips. Manager: also approves their team." }),
     el("div", { style: "overflow:auto" }, el("table", null, el("thead", null, el("tr", null, el("th", { text: "Name" }), el("th", { text: "Email" }), el("th", { text: "Signed up" }), el("th", { text: "Access" }))), el("tbody", null, ...rows))),
@@ -2058,7 +2059,7 @@ function renderRole(){
     }
     va.replaceChildren(...kids);
   }
-  if (S.uid) $("#meChip").replaceChildren(h("img", { src: S.me.avatarUrl, alt: "" }), h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.hr ? "HR Admin" : S.hrTeam ? "HR team" : S.finHead ? "Finance Admin" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
+  if (S.uid) $("#meChip").replaceChildren(h("img", { src: S.me.avatarUrl, alt: "" }), h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.tech ? "Tech Admin" : S.hr ? "HR Admin" : S.hrTeam ? "HR team" : S.finHead ? "Finance Admin" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
 }
 async function refreshNames(){
   if (!user) return;
@@ -4090,7 +4091,7 @@ function renderPayrun(){
   if (!prAccess() || $("#v-payrun").hidden) return;
   renderPayHist();
   for (const k of ["#prSwitch", "#prLock", "#prDrive"]) $(k).hidden = !S.owner;
-  $("#prEyebrow").textContent = S.owner ? "CEO and HR Admin · finance sees it only when it's sent for a check" : "HR Admin · prepare the figures and send to finance. Only the CEO sets salaries and locks the pay run.";
+  $("#prEyebrow").textContent = S.owner ? "CEO and HR Admin · finance sees it only when it's sent for a check" : `${S.tech ? "Tech Admin" : "HR Admin"} · prepare the figures and send to finance. Only the CEO sets salaries and locks the pay run.`;
   if ($("#v-payrun").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== "prMonth") return;
   const ym = S.prYM, locked = S.prDoc && S.prDoc.status === "locked";
   $("#prTitle").textContent = `Pay run · ${ymLabel(ym)}`;
@@ -4993,7 +4994,7 @@ async function init(){
   const C = window.claude;
   if (!C || !C.use) { S.ready = true; renderAll(); return; }
   [db, user, downloads, assets, drv, acc] = await Promise.all([C.use("db"), C.use("user"), C.use("downloads"), C.use("assets"), C.use("drive"), C.use("access")]);
-  if (user) { S.me = await user.me(); S.uid = S.me.id; S.admin = await user.canEdit(); S.owner = await user.isOwner(); S.finance = (await user.can("finance")) === true; S.hr = (await user.can("hr")) === true; S.hrTeam = (await user.can("hr_team")) === true; S.finHead = (await user.can("finance_head")) === true; S.deptAdmin = !S.owner && (S.hr || S.finHead); }
+  if (user) { S.me = await user.me(); S.uid = S.me.id; S.admin = await user.canEdit(); S.owner = await user.isOwner(); S.finance = (await user.can("finance")) === true; S.hr = (await user.can("hr")) === true; S.tech = (await user.can("tech")) === true; S.hrTeam = (await user.can("hr_team")) === true; S.finHead = (await user.can("finance_head")) === true; S.deptAdmin = !S.owner && (S.hr || S.finHead); }
   S.ready = true;
   if (!db) { renderAll(); return; }
   const loadTimer = setTimeout(() => { S.stale = true; renderBanners(); }, 10000);

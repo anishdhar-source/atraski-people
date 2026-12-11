@@ -9,14 +9,14 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
 const need = (c: unknown, m: string, s = 400) => { if (!c) throw new Fail(m, s); };
-const DEPT_ROLES = ["owner", "hr", "hr_team", "finance", "finance_team"];
+const DEPT_ROLES = ["owner", "hr", "hr_team", "tech", "finance", "finance_team"];
 
 async function caller(req: Request) {
   const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""); need(tok, "Sign in first.", 401);
   const { data, error } = await admin.auth.getUser(tok); need(!error && data && data.user, "Your session has ended. Sign in again.", 401);
   const { data: m } = await admin.from("members").select("role").eq("user_id", data!.user!.id).maybeSingle();
   const role = (m && m.role) || "pending";
-  need(role === "owner" || role === "hr", "Only the CEO or the HR Admin login can manage logins.", 403);
+  need(role === "owner" || role === "hr" || role === "tech", "Only the CEO, HR Admin or Tech Admin login can manage logins.", 403);
   return { uid: data!.user!.id, role };
 }
 async function rolesDoc() { const { data, error } = await admin.from("docs").select("data").eq("path", "config/roles").maybeSingle(); if (error) throw error; return (data && data.data) || { users: {} }; }
@@ -54,14 +54,14 @@ async function setPassword(c: { uid: string; role: string }, b: any) {
   const { data: m } = await admin.from("members").select("role,email").eq("user_id", uid).maybeSingle();
   need(m, "That login wasn't found.", 404);
   need(m!.role !== "owner" || uid === c.uid, "The CEO's password can only be changed by the CEO.", 403);
-  need(c.role === "owner" || !DEPT_ROLES.includes(m!.role) || uid === c.uid, "Only the CEO can reset an HR or Finance login.", 403);
+  need(c.role === "owner" || !DEPT_ROLES.includes(m!.role) || uid === c.uid, "Only the CEO can reset an HR, Tech or Finance login.", 403);
   const { error } = await admin.auth.admin.updateUserById(uid, { password }); if (error) throw new Fail(error.message);
   return { ok: true, email: m!.email };
 }
 
 // Department admin logins (HR Admin, Finance Admin): one shared login per department, owned by the company.
 // The CEO creates it once, then hands it over by changing its email and/or password. It never punches in.
-const DEPT: Record<string, { role: string; name: string; dept: string }> = { hr: { role: "hr", name: "HR Admin", dept: "HR" }, finance: { role: "finance", name: "Finance Admin", dept: "Finance" } };
+const DEPT: Record<string, { role: string; name: string; dept: string }> = { hr: { role: "hr", name: "HR Admin", dept: "HR" }, finance: { role: "finance", name: "Finance Admin", dept: "Finance" }, tech: { role: "tech", name: "Tech Admin", dept: "Tech" } };
 async function deptLogin(c: { uid: string; role: string }, b: any) {
   need(c.role === "owner", "Only the CEO can manage department admin logins.", 403);
   const d = DEPT[String(b.dept || "")]; need(d, "Unknown department.");
