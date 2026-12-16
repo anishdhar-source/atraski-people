@@ -830,7 +830,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
   <section id="v-people" class="stack" hidden>
     <div class="panel stack">
       <div id="loginNote" hidden></div>
-      <div class="row between"><div><span class="eyebrow">Admin</span><h2>People</h2></div><div class="row" id="inviteBar" hidden><span class="muted" id="inviteSum" style="font-size:13px"></span><button class="btn sm primary" type="button" id="inviteAll">Copy all invites</button></div></div>
+      <div class="row between"><div><span class="eyebrow">Admin</span><h2>Employee records</h2></div><input id="pplQ" placeholder="Search name, code or department" aria-label="Search employee records" style="width:auto;min-width:230px"><div class="row" id="inviteBar" hidden><span class="muted" id="inviteSum" style="font-size:13px"></span><button class="btn sm primary" type="button" id="inviteAll">Copy all invites</button></div></div>
       <p class="muted" style="margin:0;font-size:13px;max-width:80ch">Each person's record decides their leave, WFH eligibility and who approves their requests. Picking a position fills in the employee type and probation. Personal logins are Employee or Manager only; HR and Finance work is done in the HR Admin and Finance Admin logins (Access button).</p>
       <div class="tbl-wrap"><table class="ppl" style="min-width:1250px">
         <thead><tr><th>Person</th><th>Code</th><th>Company</th><th>Base office</th><th>Department</th><th>Position</th><th>Type</th><th>Joined</th><th>Birthday</th><th>Role</th><th>Reports to</th><th>KRA sheet</th><th>EL carried</th><th>WFH override</th><th id="pplDocsTh">Documents</th></tr></thead>
@@ -1799,7 +1799,7 @@ const baseOf = id => person(id).base || null;
 const companyOf = id => person(id).company || (rootOf(id) && rootOf(id).company) || "Atraski";
 function joinOf(id){ const p = person(id); if (p.join) return p.join; const r = rootOf(id); return r && r.joined ? ymd(new Date(r.joined)) : null; }
 function probEndOf(id){ const p = person(id), j = p.join, pi = posInfo(p.pos); if (!j || !pi || !pi.prob) return null; return addDays(j, pi.prob); }
-function nameOf(id){ const p = S.names[id]; const r = rootOf(id); return (p && p.name) || (r && r.title) || (id === S.uid ? "You" : "Teammate"); }
+function nameOf(id){ const p = S.names[id]; const r = rootOf(id), q = S.ppl && S.ppl[id]; return (q && q.nameEdited && q.name) || (p && p.name) || (q && q.name) || (r && r.title) || (id === S.uid ? "You" : "Teammate"); }
 function avatar(id){ const p = S.names[id]; return p && p.avatarUrl ? h("img", { src: p.avatarUrl, alt: "" }) : null; }
 
 // ---------- requests ----------
@@ -2531,8 +2531,9 @@ async function downloadCsv(){
 function renderPeople(){
   if (realRole() !== "admin" || !S.admin) return;
   renderInviteBar(); if (S.owner && !S.joinCodes) loadJoinCodes();
-  if ($("#v-people").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
-  const ids = teamIds(), leads = ids.filter(id => roleOf(id) !== "employee" || id === S.uid);
+  if ($("#v-people").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== "pplQ") return;
+  const pq = (S.pplQ || "").trim().toLowerCase();
+  const ids = teamIds().filter(id => { const hay = [nameOf(id), person(id).code, person(id).dept, person(id).pos, person(id).jobTitle].join(" ").toLowerCase(); return !pq || pq.split(/\s+/).every(w => hay.includes(w)); }), leads = ids.filter(id => roleOf(id) !== "employee" || id === S.uid);
   $("#pplDocsTh").hidden = !canCirculate();
   const sel = (label, value, opts, on, extra) => h("select", { "aria-label":label, onchange: e => on(e.target.value), ...(extra||{}) }, ...opts.map(([v, t]) => h("option", { value:v, selected: String(value ?? "") === String(v), text:t })));
   const inp = (label, value, type, on, extra) => h("input", { "aria-label":label, type, value: value ?? "", onchange: e => on(e.target.value), ...(extra||{}) });
@@ -2541,7 +2542,7 @@ function renderPeople(){
     const save = patch => savePerson(id, patch);
     const posOpts = [["", "Not set"], ...POS.filter(x => !p.dept || x.dept === p.dept).map(x => [x.pos, x.pos])];
     return h("tr", null,
-      h("td", null, h("div", { style:"display:flex;gap:8px;align-items:center" }, avatar(id), h("div", null, h("div", { style:"font-weight:600", text: nameOf(id) + (isMe ? " (you)" : "") }), h("div", { class:"meta muted", text: p.jobTitle || (rootOf(id) && rootOf(id).title) || "" }), p.prefilled && /^e_/.test(id) ? linkBox(id) : (!isMe && !p.shared && canCirculate() ? pwBox(id) : null)))),
+      h("td", null, h("div", { style:"display:flex;gap:8px;align-items:center" }, avatar(id), h("div", null, p.shared ? h("div", { style:"font-weight:600", text: nameOf(id) }) : inp("Full name", nameOf(id), "text", v => { const n = v.trim().slice(0, 80); if (n) save({ name: n, nameEdited: true }); }, { style:"font-weight:600;width:170px", title:"Full name" }), p.shared ? null : inp("Job title", p.jobTitle || "", "text", v => save({ jobTitle: v.trim().slice(0, 80) || null }), { placeholder:"Job title", style:"width:170px;font-size:12px;margin-top:4px" }), isMe ? h("div", { class:"meta muted", text:"(you)" }) : null, p.prefilled && /^e_/.test(id) ? linkBox(id) : (!isMe && !p.shared && canCirculate() ? pwBox(id) : null)))),
       h("td", null, inp("Employee code", p.code, "text", v => save({ code: v.trim().slice(0, 20) }), { style:"width:90px" })),
       h("td", null, sel("Company", companyOf(id), [["Atraski","Atraski"],["At Buzz","At Buzz"]], v => save({ company: v }))),
       h("td", null, sel("Base office", p.base, [["", "Not set"], ...(P.offices || []).map(o => [o.id, o.n.split(" · ")[0]])], v => save({ base: v || null }))),
@@ -4799,6 +4800,7 @@ function renderInbox(){
 // ---- payslips page
 function renderPayslipsPage(){ if (!$("#v-payslips").hidden) renderPayslips(); }
 // ---- directory
+function editPerson(id){ S.pplQ = nameOf(id); const q = $("#pplQ"); if (q) q.value = S.pplQ; location.hash = "#people"; setTimeout(renderPeople, 50); }
 function renderDirectory(){
   if ($("#v-directory").hidden) return;
   if (document.activeElement === $("#dirQ")) { /* keep typing */ }
@@ -4807,8 +4809,9 @@ function renderDirectory(){
   const q = $("#dirQ").value.trim().toLowerCase(), dept = ds.value;
   const ids = Object.keys(S.ppl).filter(id => S.ppl[id] && !S.ppl[id].exited && !S.ppl[id].shared && (S.ppl[id].pos || S.ppl[id].role || S.ppl[id].dept || S.ppl[id].manager)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const match = id => { const p = person(id); return (!dept || p.dept === dept) && (!q || [nameOf(id), p.pos, p.dept, companyOf(id), p.code].join(" ").toLowerCase().includes(q)); };
+  const canEd = realRole() === "admin" && S.admin && !S.viewAs.role;
   const card = id => { const p = person(id), mg = mgrOf(id);
-    return h("div", { class:"pcard" }, h("div", { class:"who" }, avatar(id) || h("span", { class:"avatar-ph", text: nameOf(id)[0] }), h("div", { style:"min-width:0" }, h("div", { style:"font-weight:600", text: nameOf(id) }), h("div", { class:"meta", text: p.pos || "—" }))),
+    return h("div", { class:"pcard" }, canEd ? h("button", { class:"btn sm", type:"button", style:"float:right", onclick: () => editPerson(id), text:"Edit" }) : null, h("div", { class:"who" }, avatar(id) || h("span", { class:"avatar-ph", text: nameOf(id)[0] }), h("div", { style:"min-width:0" }, h("div", { style:"font-weight:600", text: nameOf(id) }), h("div", { class:"meta", text: p.pos || "—" }))),
       h("dl", { class:"kv", style:"font-size:12px" }, ...[["Department", p.dept || "—"], ["Company", companyOf(id)], ["Office", p.base ? locName(p.base, "", true) : "—"], ["Reports to", mg ? nameOf(mg) : "—"], ["Joined", p.join ? dLong(p.join) : "—"]].flatMap(([k, v]) => [h("dt", { text:k }), h("dd", { text:v })]))); };
   const host = $("#dirBody");
   if (!ids.length) { host.replaceChildren(h("div", { class:"empty", text:"HR hasn't filled in people's records yet. Once positions and managers are set on the People page, everyone shows up here." })); return; }
@@ -5123,6 +5126,7 @@ $("#prRefresh").addEventListener("click", loadPrMonths);
 $("#prCsv").addEventListener("click", downloadPayCsv);
 $("#prSwitch").addEventListener("click", togglePayslips);
 $("#prDrive").addEventListener("click", () => payrunToDrive(S.prYM));
+$("#pplQ").addEventListener("input", e => { S.pplQ = e.target.value; renderPeople(); });
 $("#lfInvite").addEventListener("click", inviteCandidate);
 $("#asAdd").addEventListener("click", addAsset);
 $("#tkSend").addEventListener("click", sendTicket);
