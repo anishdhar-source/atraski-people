@@ -1860,7 +1860,10 @@ function entitlement(id){
   const then = entitlementAt(id, ob.asOf), out = { ...now }, r2 = x => Math.round(x * 100) / 100, n = x => Math.max(0, Number(x) || 0);
   // ATR-HR-03 v3.0: casual and sick leave are one pool (greytHR kept them apart), never more than the policy had credited by the
   // opening date; EL only for people who had completed 12 months of service by then.
-  const open = v4(ob.asOf) ? { ...ob } : { cl: ob.cl == null && ob.sl == null ? null : Math.min(n(ob.cl) + n(ob.sl), n(then.cl)), el: then.el == null ? null : ob.el, bereavement: ob.bereavement };
+  // Never more than the policy had credited by the opening date (EL includes any carry-forward); extra days in the old system are dropped.
+  const cap = (v, t) => v == null ? null : then[t] == null ? null : Math.min(n(v), n(then[t]));
+  const open = v4(ob.asOf) ? { cl: cap(ob.cl, "cl"), sl: cap(ob.sl, "sl"), el: cap(ob.el, "el"), bereavement: cap(ob.bereavement, "bereavement") }
+    : { cl: ob.cl == null && ob.sl == null ? null : Math.min(n(ob.cl) + n(ob.sl), n(then.cl)), el: cap(ob.el, "el"), bereavement: cap(ob.bereavement, "bereavement") };
   for (const t of ["cl", "sl", "el", "bereavement"]) if (open[t] != null) out[t] = r2(n(open[t]) + Math.max(0, (now[t] || 0) - (then[t] || 0)));
   return out;
 }
