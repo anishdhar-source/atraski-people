@@ -295,7 +295,7 @@ async function openAccess(){
 const drive = {
   async call(body){
     const { data } = await sb.auth.getSession(); const tok = data && data.session && data.session.access_token;
-    const fn = ["letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
+    const fn = ["notify_req", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
     const r = await fetch(SB_URL + "/functions/v1/" + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The server answered " + r.status));
@@ -2356,7 +2356,9 @@ async function submitReq(ev){
   if (a.k === "wfh") r.type = "wfh";
   if (a.k === "optional") { r.type = "optional"; r.name = ((P.optional||[]).find(o => o.d === a.from) || {}).n || "Optional holiday"; }
   $("#rqSubmit").disabled = true;
-  try { await enqueue(() => rootRef().update({ requests: { [rid()]: r } })); $("#rqReason").value = ""; $("#rqCert").checked = false; toast("Request sent for approval"); }
+  const nid = rid();
+  try { await enqueue(() => rootRef().update({ requests: { [nid]: r } })); $("#rqReason").value = ""; $("#rqCert").checked = false; toast("Request sent for approval");
+    if (!S.viewAs.role) drive.call({ op: "notify_req", rid: nid, label: reqName(r) }).catch(e => console.warn("notify", e)); }
   catch (e) { onWriteErr(e); }
   finally { updateHint(); }
 }

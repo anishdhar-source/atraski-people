@@ -192,6 +192,32 @@ async function digest() {
 }
 
 // =====================================================================================
+// Instant email to the CEO, HR and the person's manager when someone applies for leave / WFH
+// =====================================================================================
+async function opNotifyReq(c: Doc, b: Doc) {
+  need(typeof b.rid === "string" && /^r[a-z0-9]{6,20}$/.test(b.rid), "Bad request id.");
+  const root = await getDoc(`att/${c.uid}`), q = root && root.requests && root.requests[b.rid];
+  need(q && !q.withdrawn, "Request not found.", 404);
+  if (Date.now() - Number(q.at || 0) > 15 * 60e3) return { ok: true, skipped: "old" };
+  const log = (await getDoc(`mailog/${c.uid}`)) || {}; if (log[b.rid]) return { ok: true, skipped: "sent" };
+  await patchDoc(`mailog/${c.uid}`, { [b.rid]: Date.now() });
+  const [ms, r] = await Promise.all([members(), roles()]), mgr = (r[c.uid] || {}).manager;
+  const to = [...new Set(ms.filter(m => m.user_id !== c.uid && m.email && (m.role === "owner" || m.role === "hr" || m.user_id === mgr)).map(m => String(m.email).toLowerCase()))];
+  if (!to.length) return { ok: true, sent: 0 };
+  const name = (await personOf(c.uid)).name || c.name || "Someone", what = String(b.label || q.type || q.kind || "Leave").slice(0, 120);
+  const dates = q.kind === "full" && q.to && q.to !== q.from ? `${dmy(q.from)} to ${dmy(q.to)}` : dmy(q.from);
+  const rows: [string, string][] = [["Employee", name], ["Applied for", what], ["Date(s)", dates + (q.kind === "half" ? ` (${q.half || ""} half)` : q.kind === "short" ? ` (${q.start}–${q.end})` : "")]];
+  if (q.kind === "full" || q.kind === "half") rows.push(["Pay", q.paid === false ? "Unpaid (no balance)" : "Paid"]);
+  if (q.reason) rows.push(["Reason", String(q.reason)]);
+  if (q.flags && q.flags.length) rows.push(["Flags", q.flags.join("; ")]);
+  const table = `<table style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#5D667C">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join("")}</table>`;
+  let sent = 0;
+  for (const t of to) if (await mail(t, `${name} applied: ${what} · ${dates}`, [`New application in Atraski People:`, table,
+    `<a href="${APP_URL}#team" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open to approve</a>`])) sent++;
+  return { ok: true, sent };
+}
+
+// =====================================================================================
 // Extra Drive registers: assets, loans & advances, help desk (run with the nightly backup)
 // =====================================================================================
 // HR can view the People (documents + letters) and Hiring folders; nothing else in the Drive is shared.
@@ -232,6 +258,7 @@ Deno.serve(async req => {
     if (b.op === "portal_loi") return json(await opLoi(b));
     const c = await caller(req);
     switch (b.op) {
+      case "notify_req": return json(await opNotifyReq(c, b));
       case "letter_accept": return json(await opLetterAccept(c, b));
       case "appraisal": return json(await opAppraisal(c, b));
       case "digest": need(c.role === "owner", "Only the CEO.", 403); return json(await digest());
