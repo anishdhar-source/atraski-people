@@ -1319,7 +1319,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     </div>
     <div class="grid-2">
       <div class="panel stack">
-        <div><span class="eyebrow">Per leave year (January–December)</span><h2>Leave</h2></div>
+        <div><span class="eyebrow" id="lyEyebrow">Per leave year</span><h2>Leave</h2></div>
         <div class="fgrid">
           <label class="f">Earned leave (after 12 months)<input type="number" min="0" id="pqEl"></label>
           <label class="f">Casual / sick (confirmed)<input type="number" min="0" id="pqCl"></label>
@@ -1332,6 +1332,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
           <label class="f">Reason needed above (days)<input type="number" min="1" id="pConsec"></label>
           <label class="f">Medical certificate above (sick days)<input type="number" min="1" id="pCert"></label>
           <label class="f">Leave revision v4.0 starts (blank = stay on v3)<input type="date" id="pV4From"></label>
+          <label class="f">Leave year runs<select id="pLeaveYear"><option value="joining">From each person's joining date</option><option value="calendar">January to December</option></select></label>
         </div>
         <div><span class="eyebrow">Short leave</span></div>
         <div class="fgrid">
@@ -1730,7 +1731,7 @@ const DEF = { policyVersion:3, flexFrom:"09:30", flexTo:"11:00", grace:1, fullHo
   lateEvery:3, lateDeduct:0, lateWarn:3,
   quota:{ el:15, cl:12, sl:0, emergency:0, bereavement:3 }, internCL3:3, internCL6:6, provCL:6, probMonths:6, elAfterMonths:12, elCarryMax:45, elNoticeDays:15, elMaxRun:5,
   clMaxRun:2, firstDaysNoLeave:14, noticeHours:0, consecReason:2, certAfter:1,
-  shortPerMonth:2, shortMaxMins:60, shortLeadMins:120, shortLeadPerQuarter:1, v4From:"2027-01-01", wfhPerMonth:1, wfhPerQuarter:3, wfhPerHalf:6, wfhPoolNoticeDays:7, wfhHalfNoticeDays:15, uwfhPenalty:false,
+  shortPerMonth:2, shortMaxMins:60, shortLeadMins:120, shortLeadPerQuarter:1, v4From:"2027-01-01", leaveYear:"joining", wfhPerMonth:1, wfhPerQuarter:3, wfhPerHalf:6, wfhPoolNoticeDays:7, wfhHalfNoticeDays:15, uwfhPenalty:false,
   offices:[{ id:"del", n:"Delhi office · Chittaranjan Park" }, { id:"kol", n:"Kolkata office · West Kamalapur" }, { id:"mum", n:"Mumbai office" }],
   wfhDays:[1,2,3,4,5,6], wfhMaxWeek:6, wfhNoticeHours:48, wfhMinMonths:0, wfhFirstDays:14,
   holidays:[], optional:[], geo:"record", selfie:true, optionalPerYear:2, optionalNoticeDays:7,
@@ -1748,7 +1749,16 @@ const ltShort = (t, ds) => ltName(t, ds).replace(/ \(.*\)/, "");
 // Sandwich rule: weekly offs/holidays between two leave days count as leave.
 // v3 (ATR-HR-03 §8): every leave type. v4: CL, EL and unpaid/unexcused absence, never genuine SL.
 const sandwiches = (t, ds) => v4(ds) ? ["cl","el","unpaid","emergency"].includes(t) : t !== "maternity";
-const lyStart = ds => `${ds.slice(0,4)}-01-01`, lyEnd = ds => `${ds.slice(0,4)}-12-31`;   // leave year = calendar year (ATR-HR-03 §2)
+// Leave year: from each person's joining date (anniversary to anniversary), or January–December if set so / no joining date.
+const lyJoin = () => (P.leaveYear || "joining") === "joining";
+function lyStart(ds, id){
+  const j = lyJoin() && id ? joinOf(id) : null;
+  if (j && j <= ds) { let a = addMonthsD(j, 12 * (+ds.slice(0,4) - +j.slice(0,4))); if (a > ds) a = addMonthsD(j, 12 * (+ds.slice(0,4) - +j.slice(0,4) - 1)); return a; }
+  return `${ds.slice(0,4)}-01-01`;
+}
+const lyEnd = (ds, id) => addDays(addMonthsD(lyStart(ds, id), 12), -1);
+// Credits come in at the start of each month of the leave year (counted from the anniversary day when the year runs from joining).
+const mCred = (a, b) => a > b ? 0 : lyJoin() ? monthsBetween(a, b) + 1 : mIncl(a, b);
 const mIncl = (a, b) => a > b ? 0 : (+b.slice(0,4) - +a.slice(0,4)) * 12 + (+b.slice(5,7) - +a.slice(5,7)) + 1;
 const addMonthsD = (ds, n) => { const d = parseD(ds); d.setMonth(d.getMonth() + n); return ymd(d); };
 const LEG = { casual:"cl", sick:"sl", earned:"el" };
@@ -1853,7 +1863,7 @@ function stageText(r){
 // ---------- entitlement & balances ----------
 // Opening balances: person.openBal = { asOf, cl, sl, el, bereavement, src } carried over from greytHR.
 // From that date the portal adds the normal monthly credit on top and counts only leave taken after it.
-const openBalOf = id => { const ob = person(id).openBal; return ob && ob.asOf && ob.asOf >= lyStart(S.today) && ob.asOf <= S.today ? ob : null; };
+const openBalOf = id => { const ob = person(id).openBal; return ob && ob.asOf && ob.asOf >= lyStart(S.today, id) && ob.asOf <= S.today ? ob : null; };
 function entitlement(id){
   const now = entitlementAt(id, S.today), ob = openBalOf(id);
   if (!ob) return now;
@@ -1861,30 +1871,36 @@ function entitlement(id){
   // ATR-HR-03 v3.0: casual and sick leave are one pool (greytHR kept them apart), never more than the policy had credited by the
   // opening date; EL only for people who had completed 12 months of service by then.
   // Never more than the policy had credited by the opening date (EL includes any carry-forward); extra days in the old system are dropped.
-  const cap = (v, t) => v == null ? null : then[t] == null ? null : Math.min(n(v), n(then[t]));
+  const cap = (v, t) => v == null ? null : then[t] == null ? null : Math.min(n(v), n(then[t]) + (t === "el" ? elCarryRoom(id, ob.asOf) : 0));
   const open = v4(ob.asOf) ? { cl: cap(ob.cl, "cl"), sl: cap(ob.sl, "sl"), el: cap(ob.el, "el"), bereavement: cap(ob.bereavement, "bereavement") }
     : { cl: ob.cl == null && ob.sl == null ? null : Math.min(n(ob.cl) + n(ob.sl), n(then.cl)), el: cap(ob.el, "el"), bereavement: cap(ob.bereavement, "bereavement") };
   for (const t of ["cl", "sl", "el", "bereavement"]) if (open[t] != null) out[t] = r2(n(open[t]) + Math.max(0, (now[t] || 0) - (then[t] || 0)));
   return out;
 }
+// EL the policy could have built up in earlier leave years (max carry-forward), used to accept carried EL in an opening balance.
+function elCarryRoom(id, ds){
+  const p = person(id), j = joinOf(id); if (!j || etypeOf(id) !== "employee" || Number(p.elCarry)) return 0;
+  const elFrom = addMonthsD(j, v4(ds) ? V4.elAfterMonths : Number(P.elAfterMonths)), ys = lyStart(ds, id);
+  return elFrom >= ys ? 0 : Math.min(Number(P.elCarryMax), mCred(elFrom, addDays(ys, -1)) * Number(P.quota.el) / 12);
+}
 function entitlementAt(id, today){
-  const p = person(id), et = etypeOf(id), j = joinOf(id), ys = lyStart(today), ber = Number(P.quota.bereavement ?? 3);
+  const p = person(id), et = etypeOf(id), j = joinOf(id), ys = lyStart(today, id), ber = Number(P.quota.bereavement ?? 3);
   if (v4(today)) {   // ATR-HR-03 v4.0
-    const start = j && j > ys ? j : ys, m = mIncl(start, today), out = { cl: Math.min(V4.cl, m), sl: 0, bereavement: ber };
+    const start = j && j > ys ? j : ys, m = mCred(start, today), out = { cl: Math.min(V4.cl, m), sl: 0, bereavement: ber };
     if (et === "intern") { out.sl = Math.min(12, m); return out; }                         // 1 CL + 1 SL a month, no EL
     if (et === "trainee" || isProvisional(id)) out.sl = Math.min(V4.sl, Math.round(m * V4.juniorSL * 100) / 100);   // 1.16 SL a month
     else out.sl = j && j > ys ? Math.round(V4.sl * (12 - +j.slice(5, 7) + 1) / 12 * 100) / 100 : V4.sl;           // 14 a year, pro-rata in the joining year
     const elFrom = j ? addMonthsD(j, V4.elAfterMonths) : null;                               // EL after 4 months of service, 1.25 a month
-    if (!elFrom || elFrom <= today) out.el = Math.min(V4.el, mIncl(!elFrom || elFrom < ys ? ys : elFrom, today) * V4.el / 12) + Math.min(Number(p.elCarry) || 0, Number(P.elCarryMax));
+    if (!elFrom || elFrom <= today) out.el = Math.min(V4.el, mCred(!elFrom || elFrom < ys ? ys : elFrom, today) * V4.el / 12) + Math.min(Number(p.elCarry) || 0, Number(P.elCarryMax));
     return out;
   }
-  if (et === "intern") { const tot = Number(p.tenure) === 3 ? Number(P.internCL3) : Number(P.internCL6); return { cl: Math.min(tot, j ? mIncl(j, today) : tot), bereavement: ber }; }
-  const start = j && j > ys ? j : ys, credit = Math.min(Number(P.quota.cl), mIncl(start, today));   // 1 day a month
+  if (et === "intern") { const tot = Number(p.tenure) === 3 ? Number(P.internCL3) : Number(P.internCL6); return { cl: Math.min(tot, j ? mCred(j, today) : tot), bereavement: ber }; }
+  const start = j && j > ys ? j : ys, credit = Math.min(Number(P.quota.cl), mCred(start, today));   // 1 day a month
   if (et === "trainee") return { cl: credit, bereavement: ber };
-  if (isProvisional(id)) return { cl: Math.min(Number(P.provCL), mIncl(j, today)), bereavement: ber };
+  if (isProvisional(id)) return { cl: Math.min(Number(P.provCL), mCred(j, today)), bereavement: ber };
   const out = { cl: credit, bereavement: ber };
   const elFrom = j ? addMonthsD(j, Number(P.elAfterMonths)) : null;   // EL only after 12 months, 1.25 a month from month 13
-  if (!elFrom || elFrom <= today) out.el = Math.min(Number(P.quota.el), mIncl(!elFrom || elFrom < ys ? ys : elFrom, today) * Number(P.quota.el) / 12) + Math.min(Number(p.elCarry) || 0, Number(P.elCarryMax));
+  if (!elFrom || elFrom <= today) out.el = Math.min(Number(P.quota.el), mCred(!elFrom || elFrom < ys ? ys : elFrom, today) * Number(P.quota.el) / 12) + Math.min(Number(p.elCarry) || 0, Number(P.elCarryMax));
   return out;
 }
 function isProvisional(id){ const p = person(id), j = joinOf(id); if (etypeOf(id) !== "employee" || !j || p.confirmed) return false; if (p.probEnd) return S.today < p.probEnd; return monthsBetween(j, S.today) < Number(P.probMonths); }
@@ -1896,7 +1912,7 @@ function isLeader(id){
 }
 function isConfirmed(id){ return etypeOf(id) === "employee" && !isProvisional(id); }
 function leaveUsed(id, skipDebit){
-  const used = {}, pend = {}, ob = openBalOf(id), y0 = ob ? addDays(ob.asOf, 1) : lyStart(S.today), y1 = lyEnd(S.today);
+  const used = {}, pend = {}, ob = openBalOf(id), y0 = ob ? addDays(ob.asOf, 1) : lyStart(S.today, id), y1 = lyEnd(S.today, id);
   for (const r of reqList(rootOf(id), decOf(id))) {
     if (!isLeave(r) || (r.status !== "approved" && r.status !== "pending")) continue;
     const t = pool(lt(r), r.from), bucket = r.status === "approved" ? used : pend, days = leaveDays(r, id), paid = paidOf(r);
@@ -2162,6 +2178,7 @@ function renderReqs(){
   // balances
   const ent = entitlement(S.uid), { used, pend } = leaveUsed(S.uid);
   $("#balTitle").textContent = `Leave balance · ${fyLabel(S.today)}`;
+  { const e = $("#lyEyebrow"); if (e) e.textContent = `Leave year ${dLong(lyStart(S.today, S.uid))} – ${dLong(lyEnd(S.today, S.uid))}`; }
   $("#balNote").textContent = ETYPE[etypeOf(S.uid)] + (etypeOf(S.uid) === "employee" ? " · EL builds up 1.25 a month" : "") + (v4() ? " · ATR-HR-03 v4.0" : "") + (openBalOf(S.uid) ? ` · opening balance from ${openBalOf(S.uid).src || "greytHR"} on ${dLong(openBalOf(S.uid).asOf)}` : "");
   const cards = Object.keys(ent).map(t => h("div", { class:"bal" },
     h("div", { class:"eyebrow", text: ltShort(t) }), h("b", { text: num1(Math.max(0, ent[t] - (used[t]||0))) }), h("span", { class:"muted", text: ` of ${num1(ent[t])} left` }),
@@ -2189,11 +2206,11 @@ function renderRules(){
     ["Short leave: ", `${P.shortPerMonth} a month of 1 hour each, after your first 14 days, approved 24h ahead. At most 1 a week; you still work 7 hours that day. Managers, Senior Managers and Department Heads get ${P.shortLeadPerQuarter} extra short leave of ${P.shortLeadMins / 60} hours each quarter.`],
     ["Working days: ", `${wo ? wo + " off" : "no weekly off"}${P.altSat ? ", plus the 2nd and 4th Saturday" : ""}, and the holidays on the calendar.`],
     ...(v4() ? [
-    ["Leave (ATR-HR-03 v4.0): ", `leave year is January–December. CL: 12 a year, 1 a month, full pay. SL: 14 a year at half pay (interns 1 a month; trainees and probationers 1.16 a month). EL: 15 a year (1.25 a month) after 4 months of service, carry forward up to ${P.elCarryMax}. Bereavement: 3 days, including legal guardians. No CL or EL in the first ${P.firstDaysNoLeave} days; sick and bereavement leave are allowed.`],
+    ["Leave (ATR-HR-03 v4.0): ", `${lyJoin() ? "leave year runs from each person's joining date to the day before that date next year" : "leave year is January–December"}. CL: 12 a year, 1 a month, full pay. SL: 14 a year at half pay (interns 1 a month; trainees and probationers 1.16 a month). EL: 15 a year (1.25 a month) after 4 months of service, carry forward up to ${P.elCarryMax}. Bereavement: 3 days, including legal guardians. No CL or EL in the first ${P.firstDaysNoLeave} days; sick and bereavement leave are allowed.`],
     ["Taking leave: ", `CL at most ${V4.clMaxRun} days in a row (1 at a time for interns, trainees and probationers). Sick leave of 2+ days needs a medical certificate. EL: up to ${V4.elMaxRun} days at a time, twice a quarter, ${P.elNoticeDays} days' notice when it's more than ${V4.elNoticeOver} days.`],
     ["Sandwich rule: ", "weekly offs and holidays between CL or EL days, or between unexcused absences, count as leave (or LOP). Genuine sick leave is never sandwiched."],
     ["Notice period: ", "paid leave during notice needs the CEO's approval. Unused EL is encashed at exit. Absence without a formal written notice is followed up in writing before any termination for absconding."]] : [
-    ["Leave (ATR-HR-03): ", `leave year is January–December. CL/SL: 1 a month (12 a year for confirmed staff; 6 in probation; interns 3 or 6). EL: 15 a year, only after 12 months of service. Bereavement: 3 days. No leave in the first ${P.firstDaysNoLeave} days.`],
+    ["Leave (ATR-HR-03): ", `${lyJoin() ? "leave year runs from each person's joining date to the day before that date next year" : "leave year is January–December"}. CL/SL: 1 a month (12 a year for confirmed staff; 6 in probation; interns 3 or 6). EL: 15 a year, only after 12 months of service. Bereavement: 3 days. No leave in the first ${P.firstDaysNoLeave} days.`],
     ["Taking leave: ", `CL/SL at most ${P.clMaxRun} days in a row (1 day a month, not consecutive, for interns, trainees and provisional staff). Sick leave of 2+ days needs a certificate. EL: ${P.elNoticeDays} days' notice, max ${P.elMaxRun} days, once a quarter.`],
     ["Sandwich rule (§8): ", `weekly offs and holidays between two days of leave count as leave, for every leave type. No paid leave during the notice period.${P.v4From ? ` Leave revision v4.0 starts ${dLong(P.v4From)}.` : ""}`]]),
     ["LOP: ", "only days not worked and not covered by leave: absence without approval, leave beyond your balance, approved LWP, short days with no leave left, and missed punches not regularised by the next working day."],
@@ -3670,7 +3687,7 @@ function renderOff(){
     : [h("div", { class:"empty", text:"No offices yet. Add each office so people can say where they punched in." })]));
 }
 const POL_FIELDS = [["#pFrom","flexFrom","t"],["#pTo","flexTo","t"],["#pGrace","grace"],["#pFull","fullHours"],["#pHalf","halfHours"],["#pLateN","lateEvery"],["#pLateD","lateDeduct"],["#pLateW","lateWarn"],
-  ["#pqEl","quota.el"],["#pqCl","quota.cl"],["#pqSl","provCL"],["#pqEm","quota.bereavement"],["#pqI3","internCL3"],["#pqI6","internCL6"],["#pElCarry","elCarryMax"],["#pNotice","noticeHours"],["#pConsec","consecReason"],["#pCert","certAfter"],["#pV4From","v4From","t"],
+  ["#pqEl","quota.el"],["#pqCl","quota.cl"],["#pqSl","provCL"],["#pqEm","quota.bereavement"],["#pqI3","internCL3"],["#pqI6","internCL6"],["#pElCarry","elCarryMax"],["#pNotice","noticeHours"],["#pConsec","consecReason"],["#pCert","certAfter"],["#pV4From","v4From","t"],["#pLeaveYear","leaveYear","t"],
   ["#pShortN","shortPerMonth"],["#pShortM","shortMaxMins"],["#pShortLN","shortLeadPerQuarter"],["#pShortLM","shortLeadMins"],["#pWfhMax","wfhPerMonth"],["#pWfhNotice","wfhNoticeHours"],["#pWfhMonths","wfhPerQuarter"],["#pWfhFirst","wfhFirstDays"],["#pOptN","optionalPerYear"],
   ["#pTePre","tePreDays"],["#pTeClaim","teClaimDays"],["#pTeAir","teAirDays"],["#pTeCab","teCab"],["#pTeAuto","teAuto"],["#pTeHotel","teHotel"],["#pPayBasis","payBasis","t"]];
 const getPath = (o, p) => p.split(".").reduce((a, k) => a && a[k], o);
