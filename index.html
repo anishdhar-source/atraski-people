@@ -937,7 +937,9 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <div class="stack" style="gap:8px;margin-top:8px"><input id="arcQ" placeholder="Search by name or role" style="max-width:280px">
         <div class="tbl-wrap"><table class="ppl" style="min-width:860px"><thead><tr><th>#</th><th>Name</th><th>Role</th><th>Exit</th><th>Last day</th><th>Monthly</th><th>Payable</th><th>Paid</th><th>Status</th><th>Notes</th></tr></thead><tbody id="arcAll"></tbody></table></div></div></details>
       <details><summary style="cursor:pointer;font-weight:600;font-size:13px" id="arcPastSum">Past employees directory</summary>
-        <div class="tbl-wrap" style="margin-top:8px"><table class="ppl" style="min-width:760px"><thead><tr><th>Name</th><th>Status</th><th>Code</th><th>Role</th><th>Joined</th><th>Office</th><th>Work email</th><th>Phone</th></tr></thead><tbody id="arcPast"></tbody></table></div></details>
+        <div class="stack" style="gap:8px;margin-top:8px"><input id="arcPastQ" placeholder="Search by name or code" style="max-width:280px">
+        <div class="meta">From the HR directory, greytHR's former-staff list and the old HR Drive folders. "Open folder" opens that person's documents in Drive.</div></div>
+        <div class="tbl-wrap" style="margin-top:8px"><table class="ppl" style="min-width:900px"><thead><tr><th>Name</th><th>Status</th><th>Code</th><th>greytHR code</th><th>Role</th><th>Joined</th><th>Office</th><th>Work email</th><th>Phone</th><th>Drive</th></tr></thead><tbody id="arcPast"></tbody></table></div></details>
       <div class="stack" id="migPanel" style="gap:8px;border-top:1px solid var(--line,#DDE1E9);padding-top:12px">
         <div><span class="eyebrow">Old Drive folders → Atraski People / Archive</span></div>
         <p class="muted" style="margin:0;font-size:13px">Copies every file from the old HR folders into your Atraski People Drive (Archive), keeping their folder structure. Nothing in the old folders is changed or deleted. Safe to run again: files already copied are skipped. Needs Google Drive connected.</p>
@@ -2967,9 +2969,12 @@ function renderArchive(force){
     h("td", { class:"muted", style:"font-size:12px;max-width:260px", text: [x.breakdown, x.remarks].filter(Boolean).join(" · ") }))));
   const unk = past.filter(x => x.status === "unknown").length;
   $("#arcPastSum").textContent = `Staff not on the current list (${past.length})${unk ? ` · ${unk} to confirm` : ""}`;
-  $("#arcPast").replaceChildren(...[...past].sort((a, b) => (a.status === "unknown" ? 0 : 1) - (b.status === "unknown" ? 0 : 1)).map(x => h("tr", null, h("td", { style:"font-weight:600", text:x.name }),
-    h("td", null, h("span", { class:"pill " + (x.status === "left" ? "" : "c-pending"), title: x.fnfName || "", text: x.status === "left" ? "Left" : "Confirm · may still be working" })), h("td", { text:x.code || "—" }), h("td", { text:[x.role, x.dept].filter(Boolean).join(" · ") }),
-    h("td", { text: x.join && /^\d{4}-/.test(x.join) ? dLabel(x.join) : (x.join || "—") }), h("td", { text:x.location || "—" }), h("td", { text:x.workEmail || "—" }), h("td", { text:x.phone || "—" }))));
+  const pq = ($("#arcPastQ").value || "").toLowerCase(), driveUrl = id => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/drive/folders/" + id : "";
+  const pRows = past.filter(x => !pq || [x.name, x.code, x.ghCode, x.role].filter(Boolean).join(" ").toLowerCase().includes(pq));
+  $("#arcPast").replaceChildren(...[...pRows].sort((a, b) => ((a.status === "unknown" ? 0 : 1) - (b.status === "unknown" ? 0 : 1)) || String(a.name).localeCompare(String(b.name))).map(x => h("tr", null, h("td", { style:"font-weight:600" }, x.name, x.note ? h("div", { class:"meta", style:"font-weight:400", text:x.note }) : null),
+    h("td", null, h("span", { class:"pill " + (x.status === "left" ? "" : "c-pending"), title: x.fnfName || "", text: x.status === "left" ? "Left" : "Confirm · may still be working" })), h("td", { text:x.code || "—" }), h("td", { text: x.ghCode && x.ghCode !== x.code ? x.ghCode : (x.src === "greytHR" ? x.code || "—" : "—") }), h("td", { text:[x.role, x.dept].filter(Boolean).join(" · ") || "—" }),
+    h("td", { text: x.join && /^\d{4}-/.test(x.join) ? dLabel(x.join) : (x.join || "—") }), h("td", { text:x.location || "—" }), h("td", { text:x.workEmail || "—" }), h("td", { text:x.phone || "—" }),
+    h("td", null, driveUrl(x.drive) ? h("a", { href: driveUrl(x.drive), target:"_blank", rel:"noopener", text:"Open folder" }) : h("span", { class:"muted", text:"—" })))));
   $("#migPanel").hidden = !S.owner;
   $("#migList").replaceChildren(...MIG.map(m => { const st = S.mig[m.id];
     return h("div", { class:"item" }, h("div", { style:"flex:1;min-width:0" }, h("div", { style:"font-weight:600", text:m.name }), h("div", { class:"meta", text: "→ Atraski People / " + m.path.join(" / ") + (st ? ` · ${st.copied} copied${st.skipped ? `, ${st.skipped} already there` : ""}${st.done ? " · complete" : st.busy ? " · copying…" : ""}${st.err ? " · stopped: " + st.err : ""}` : "") })),
@@ -5062,7 +5067,7 @@ async function init(){
   }
   if (S.admin || S.finance) db.collection("finance").onSnapshot(qs => { S.finDec = {}; for (const d of qs.docs) S.finDec[d.id] = d.data(); renderAll(); }, () => {});
   if (S.owner || S.finHead) subPayCheck();
-  document.addEventListener("input", e => { if (e.target && e.target.id === "arcQ") renderArchive(true); });
+  document.addEventListener("input", e => { if (e.target && (e.target.id === "arcQ" || e.target.id === "arcPastQ")) renderArchive(true); });
   document.addEventListener("input", e => { if (e.target && e.target.id === "phQ") renderPayHist(); });
   document.addEventListener("change", e => { if (e.target && e.target.id === "phCur") renderPayHist(); });
   db.doc("payruns/oldsheet").onSnapshot(s => { S.payHist = s.data() || null; renderPayHist(); }, () => {});
