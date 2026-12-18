@@ -242,6 +242,14 @@ async function opNotifyReq(c: Doc, b: Doc) {
 // Payslips on request: employees can't open payslips themselves. They ask; HR or the CEO sends the PDF by email.
 // =====================================================================================
 const hrMails = (ms: any[], not: string) => [...new Set(ms.filter(m => m.user_id !== not && m.email && (m.role === "owner" || m.role === "hr")).map(m => String(m.email).toLowerCase()))];
+// Earnings counter: the caller's own monthly salary for this month (salary revisions apply), unless the CEO turned rupee figures off.
+async function opMyEarn(c: Doc) {
+  const pol = (await getDoc("config/policy")) || {}, mode = ["amount", "percent", "off"].includes(pol.earnCounter) ? pol.earnCounter : "amount";
+  if (mode !== "amount") return { ok: true, mode };
+  const ym = todayIST().slice(0, 7), pay = (await getDoc(`pay/${c.uid}`)) || {};
+  const rv = Object.entries(pay.revisions || {}).filter(([k]) => k <= ym).sort((x, y) => x[0].localeCompare(y[0])).pop();
+  return { ok: true, mode, ym, salary: rv ? Number(rv[1]) || 0 : Number(pay.salary) || 0 };
+}
 async function opPayslipReq(c: Doc, b: Doc) {
   need(typeof b.ym === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym), "Pick a month.");
   need(b.ym < todayIST().slice(0, 7), "You can ask for a payslip once the month is over.");
@@ -343,6 +351,7 @@ Deno.serve(async req => {
     const c = await caller(req);
     switch (b.op) {
       case "notify_req": return json(await opNotifyReq(c, b));
+      case "my_earn": return json(await opMyEarn(c));
       case "payslip_req": return json(await opPayslipReq(c, b));
       case "payslip_send": return json(await opPayslipSend(c, b));
       case "prob_rec": return json(await opProbRec(c, b));

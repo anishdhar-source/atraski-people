@@ -295,7 +295,7 @@ async function openAccess(){
 const drive = {
   async call(body){
     const { data } = await sb.auth.getSession(); const tok = data && data.session && data.session.access_token;
-    const fn = ["notify_req", "payslip_req", "payslip_send", "prob_rec", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
+    const fn = ["notify_req", "payslip_req", "payslip_send", "prob_rec", "my_earn", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
     const r = await fetch(SB_URL + "/functions/v1/" + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The server answered " + r.status));
@@ -1319,6 +1319,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="list" id="oList"></div>
       <div><span class="eyebrow">Payroll</span></div>
       <label class="f" style="max-width:420px">Per-day rate for loss of pay<select id="pPayBasis"><option value="working">Salary ÷ working days in the month (SOP section 4)</option><option value="calendar">Salary ÷ calendar days (Payrun Workbook)</option></select></label>
+      <label class="f" style="max-width:420px">Earnings counter on each employee's home page<select id="pEarn"><option value="amount">Show their own rupee amount earned so far</option><option value="percent">Show progress only, no rupee figures</option><option value="off">Don't show it</option></select></label>
       <div><span class="eyebrow">Late coming</span></div>
       <div class="fgrid">
         <label class="f">Late marks per deduction<input type="number" min="1" id="pLateN"></label>
@@ -1744,7 +1745,7 @@ const DEF = { policyVersion:3, flexFrom:"09:30", flexTo:"11:00", grace:1, fullHo
   offices:[{ id:"del", n:"Delhi office · Chittaranjan Park" }, { id:"kol", n:"Kolkata office · West Kamalapur" }, { id:"mum", n:"Mumbai office" }],
   wfhDays:[1,2,3,4,5,6], wfhMaxWeek:6, wfhNoticeHours:48, wfhMinMonths:0, wfhFirstDays:14,
   holidays:[], optional:[], geo:"record", selfie:true, optionalPerYear:2, optionalNoticeDays:7,
-  payBasis:"working", tePreDays:3, teClaimDays:7, teAirDays:7, teCab:500, teAuto:200, teHotel:3000 };
+  payBasis:"working", earnCounter:"amount", tePreDays:3, teClaimDays:7, teAirDays:7, teCab:500, teAuto:200, teHotel:3000 };
 let P = clone(DEF);
 const LT = { cl:"Casual / sick leave (CL/SL)", sl:"Sick leave (from CL/SL)", el:"Earned leave (EL)", bereavement:"Bereavement leave", emergency:"Emergency leave", maternity:"Maternity leave", unpaid:"Leave without pay (LWP)" };
 // ATR-HR-03 v4.0 applies to leave dated on or after P.v4From (blank = never)
@@ -3719,7 +3720,7 @@ function renderOff(){
 const POL_FIELDS = [["#pFrom","flexFrom","t"],["#pTo","flexTo","t"],["#pGrace","grace"],["#pFull","fullHours"],["#pHalf","halfHours"],["#pLateN","lateEvery"],["#pLateD","lateDeduct"],["#pLateW","lateWarn"],
   ["#pqEl","quota.el"],["#pqCl","quota.cl"],["#pqSl","provCL"],["#pqEm","quota.bereavement"],["#pqI3","internCL3"],["#pqI6","internCL6"],["#pElCarry","elCarryMax"],["#pNotice","noticeHours"],["#pConsec","consecReason"],["#pCert","certAfter"],["#pV4From","v4From","t"],["#pLeaveYear","leaveYear","t"],
   ["#pShortN","shortPerMonth"],["#pShortM","shortMaxMins"],["#pShortLN","shortLeadPerQuarter"],["#pShortLM","shortLeadMins"],["#pWfhMax","wfhPerMonth"],["#pWfhNotice","wfhNoticeHours"],["#pWfhMonths","wfhPerQuarter"],["#pWfhFirst","wfhFirstDays"],["#pOptN","optionalPerYear"],
-  ["#pTePre","tePreDays"],["#pTeClaim","teClaimDays"],["#pTeAir","teAirDays"],["#pTeCab","teCab"],["#pTeAuto","teAuto"],["#pTeHotel","teHotel"],["#pPayBasis","payBasis","t"]];
+  ["#pTePre","tePreDays"],["#pTeClaim","teClaimDays"],["#pTeAir","teAirDays"],["#pTeCab","teCab"],["#pTeAuto","teAuto"],["#pTeHotel","teHotel"],["#pPayBasis","payBasis","t"],["#pEarn","earnCounter","t"]];
 const getPath = (o, p) => p.split(".").reduce((a, k) => a && a[k], o);
 function fillPolicy(force){
   if (policyDirty && !force) return;
@@ -4781,6 +4782,44 @@ function navBadges(){
 }
 // ---- widgets
 function widget(title, body, opts){ return h("div", { class:"widget" + (opts && opts.wide ? " wide" : "") }, h("div", { class:"row between" }, h("h3", { text:title }), opts && opts.link ? h("a", { href:opts.link[0], class:"wlink", text:opts.link[1] }) : null), body); }
+// ---------- earnings counter: salary earned so far this month, from my own attendance ----------
+S.earn = null;
+let earnHide = false; try { earnHide = localStorage.getItem("atp.earnHide") === "1"; } catch {}
+function loadEarn(){
+  const ym = ymOf(S.today), mode = P.earnCounter || "amount";
+  if (mode !== "amount" || !drv || S.viewAs.role || (S.earn && S.earn.ym === ym && S.earn.for === mode)) return;
+  S.earn = { ym, for:mode, loading:true };
+  drv.call({ op:"my_earn" }).then(r => { S.earn = { ym, for:mode, mode:r.mode, salary:Number(r.salary) || 0 }; renderHome(); }).catch(() => { S.earn = { ym, for:mode, mode:"percent" }; renderHome(); });
+}
+function earnedSoFar(){
+  const ym = ymOf(S.today), s = summarize(ym, S.cur, S.uid), cal = P.payBasis === "calendar", j = joinOf(S.uid);
+  const basis = cal ? daysIn(ym) : s.working;
+  const upto = s.days.filter(e => e.ds < S.today || (e.ds === S.today && e.has));
+  const elapsed = cal ? upto.length : upto.filter(e => !e.off).length;
+  const prejoin = j ? upto.filter(e => e.ds < j && !e.off).length : 0;
+  const lop = upto.reduce((a, e) => a + (e.lwp || 0), 0) + prejoin, paid = Math.max(0, elapsed - lop);
+  let streak = 0;   // on-time working days in a row, counting back from today (offs and paid leave don't break it)
+  for (let i = upto.length - 1; i >= 0; i--) { const e = upto[i]; if (e.off || (e.paidLeave && !e.lwp)) continue; if (e.worked === 1 && !e.late) streak++; else if (e.ds === S.today && e.open) continue; else break; }
+  return { ym, basis, paid, lop, streak, pct: basis ? Math.min(100, paid / basis * 100) : 0, days: s.days.length };
+}
+function earnWidget(){
+  const mode = P.earnCounter || "amount";
+  if (mode === "off" || S.viewAs.role || !S.uid || !S.rootExists) return null;
+  loadEarn();
+  const x = earnedSoFar(), sal = mode === "amount" && S.earn && S.earn.mode === "amount" ? S.earn.salary : 0;
+  const amt = sal && x.basis ? Math.round(sal / x.basis * x.paid) : 0;
+  const ms = [[25, "Quarter way"], [50, "Halfway there"], [75, "Three-quarters"], [100, "Full month earned"]].filter(([p]) => x.pct >= p).pop();
+  const badges = [ms && ms[1], x.paid && !x.lop ? "No LOP so far" : null, x.streak >= 3 ? `On time ${x.streak} days in a row` : null].filter(Boolean);
+  const big = sal ? (earnHide ? "₹ • • • • •" : inr(amt)) : `${Math.floor(x.pct)}%`;
+  return widget(`Earned this month · ${ymLabel(x.ym).split(" ")[0]}`, h("div", { class:"stack", style:"gap:10px" },
+    h("div", { class:"row between" }, h("b", { class:"mono", style:"font-size:28px", text: big }),
+      sal ? h("button", { class:"btn sm", type:"button", onclick: () => { earnHide = !earnHide; try { localStorage.setItem("atp.earnHide", earnHide ? "1" : "0"); } catch {} renderHome(); }, text: earnHide ? "Show" : "Hide" }) : null),
+    h("div", { class:"bar", style:"height:10px" }, h("i", { style:`width:${x.pct}%;background:var(--brass, var(--office))` })),
+    h("div", { class:"meta", text: `${num1(x.paid)} of ${x.basis} paid days earned${sal && !earnHide ? ` · ${inr(sal)} for the full month` : ` · ${Math.floor(x.pct)}%`}${x.lop ? ` · ${num1(x.lop)} LOP` : ""}` }),
+    badges.length ? h("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, ...badges.map(b => h("span", { class:"pill c-approved", text:"★ " + b }))) : null,
+    h("div", { class:"meta", style:"font-size:11px", text:"Estimate from your punches so far. Missed punches count only once regularised; the final figure comes with your payslip." })),
+    { link:["#me", "My month"] });
+}
 function renderHome(){
   if ($("#v-home").hidden) return;
   if ($("#v-home").contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -4800,6 +4839,8 @@ function renderHome(){
     h("button", { class:"punch" + (open ? " out" : ""), type:"button", disabled: !(S.ready && S.uid && S.rootExists && !S.readOnly && !missedLive() && !S.busy), onclick: () => punch(), style:"padding:14px;font-size:17px" },
       h("span", { text: open ? "Punch out" : sess.length ? "Punch in again" : "Punch in" }), h("span", { class:"mono", text: open ? "" : (S.mode === "wfh" ? "WFH" : locName($("#locSel").value, "", true) || "Office") })),
     h("a", { href:"#me", class:"wlink", text:"Change location or WFH · see my month" })), { link:["#me", "Attendance"] }));
+  // salary earned so far this month, shown as an achievement (own figure only; the server returns just the caller's salary)
+  const ew = earnWidget(); if (ew) W.push(ew);
   // to-dos
   const todos = myTodos();
   W.push(widget("My to-dos", todos.length ? h("div", { class:"list" }, ...todos.map(x => h("a", { href:x.href, class:"todo" + (x.red ? " red" : ""), text:x.t }))) : h("div", { class:"empty", text:"You're all caught up." })));
