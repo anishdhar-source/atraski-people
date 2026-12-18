@@ -1318,7 +1318,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="row"><input id="oName" placeholder="e.g. Mumbai office · Andheri" style="flex:1;min-width:180px"><button class="btn" id="oAdd" type="button">Add office</button></div>
       <div class="list" id="oList"></div>
       <div><span class="eyebrow">Payroll</span></div>
-      <label class="f" style="max-width:420px">Per-day rate for loss of pay<select id="pPayBasis"><option value="working">Salary ÷ working days in the month (SOP section 4)</option><option value="calendar">Salary ÷ calendar days (Payrun Workbook)</option></select></label>
+      <label class="f" style="max-width:420px">Per-day rate for loss of pay<select id="pPayBasis"><option value="thirty">Salary ÷ 30 (fixed 30-day month)</option><option value="working">Salary ÷ working days in the month (SOP section 4)</option><option value="calendar">Salary ÷ calendar days (Payrun Workbook)</option></select></label>
       <label class="f" style="max-width:420px">Earnings counter on each employee's home page<select id="pEarn"><option value="amount">Show their own rupee amount earned so far</option><option value="percent">Show progress only, no rupee figures</option><option value="off">Don't show it</option></select></label>
       <div><span class="eyebrow">Late coming</span></div>
       <div class="fgrid">
@@ -2885,9 +2885,9 @@ function fnfSalary(id, ex, gross){
   if (doc === undefined) return { line:[`Salary for ${ymLabel(ym)} (loading attendance…)`, Math.round(gross * d / dim)], note:"" };
   const s = summarize(ym, doc, id), upto = s.days.filter(e => e.ds <= ex.lwd), work = upto.filter(e => !e.off).length;
   const lop = Math.round(upto.reduce((a, e) => a + (e.lwp || 0), 0) * 10) / 10, missed = upto.filter(e => e.code === "missed").length;
-  const cal = P.payBasis === "calendar", basis = cal ? dim : s.working, paid = Math.max(0, (cal ? d : work) - lop);
+  const thirty = P.payBasis === "thirty", cal = thirty || P.payBasis === "calendar", basis = thirty ? 30 : cal ? dim : s.working, paid = Math.max(0, (thirty ? Math.min(30, d) : cal ? d : work) - lop);
   const amt = basis ? Math.round(gross / basis * paid) : 0;
-  return { line:[`Salary for ${ymLabel(ym)} from attendance: ${num1(paid)} paid of ${basis} ${cal ? "calendar" : "working"} days (${cal ? d + " days" : work + " working days"} to ${dLabel(ex.lwd)}${lop ? `, ${num1(lop)} LOP` : ""})`, amt],
+  return { line:[`Salary for ${ymLabel(ym)} from attendance: ${num1(paid)} paid of ${basis} ${thirty ? "(fixed 30-day month)" : cal ? "calendar days" : "working days"} (${cal ? d + " days" : work + " working days"} to ${dLabel(ex.lwd)}${lop ? `, ${num1(lop)} LOP` : ""})`, amt],
     note: missed ? `${missed} missed punch${missed === 1 ? "" : "es"} before the last day count as LOP until regularised.` : "" };
 }
 function fnfSuggest(id, ex){
@@ -4082,8 +4082,9 @@ function payRow(id){
   if (locked) return { ...S.prDoc.final[id], status: row.status || S.prDoc.final[id].status, paidOn: row.paidOn || "", locked:true };
   const s = summarize(ym, S.prMonths[id], id);
   const j = joinOf(id); let prejoin = 0;
-  if (j) for (let d = 1; d <= daysIn(ym); d++) { const ds = `${ym}-${pad(d)}`; if (ds < j && isWorking(ds)) prejoin++; }
-  const salary = salaryFor(pay, ym), basis = P.payBasis === "calendar" ? daysIn(ym) : s.working;
+  const thirty = P.payBasis === "thirty";   // fixed 30-day month: days before joining count as calendar days
+  if (j) for (let d = 1; d <= daysIn(ym); d++) { const ds = `${ym}-${pad(d)}`; if (ds < j && (thirty || isWorking(ds))) prejoin++; }
+  const salary = salaryFor(pay, ym), basis = thirty ? 30 : P.payBasis === "calendar" ? daysIn(ym) : s.working;
   const perDay = basis ? salary / basis : 0;
   const lopAtt = s.lwp + prejoin, adj = Number(row.adjLop) || 0, lop = Math.min(basis, Math.max(0, lopAtt + adj));
   const gross = Math.max(0, Math.round(salary - perDay * lop));
@@ -4182,7 +4183,7 @@ function renderPayrun(){
       r.status === "Paid" ? h("input", { type:"date", value: r.paidOn, onchange: e => setPayStatus(r, "Paid", e.target.value), style:"width:auto;padding:4px 6px;font-size:11px;margin-top:4px" }) : null),
     h("td", { style:"text-align:left;font-family:var(--f-body)" }, flagsEl(r.checks) || h("span", { class:"pill c-approved", text:"OK" }))))
     : [h("tr", null, h("td", { colspan:"16", class:"muted", text:"No one on the punch clock yet. People appear here after their first visit; then set their salary." }))]));
-  $("#prFoot").textContent = `Per-day rate = monthly salary ÷ ${P.payBasis === "calendar" ? "calendar days in the month (Payrun Workbook method)" : "working days in the month (SOP section 4)"}. LOP comes from attendance (ATR-HR-02/03 v3.0): absence without approval, leave beyond balance, approved LWP, short days when no leave is left, unregularised missed punches, and working days before joining. Short days covered by leave are taken from the CL/SL balance (then EL) when you lock. Use "LOP adjust" for late-mark deductions or corrections. Travel claims are those verified by finance and not yet paid.`;
+  $("#prFoot").textContent = `Per-day rate = monthly salary ÷ ${P.payBasis === "thirty" ? "30 (fixed 30-day month, whatever the month's length)" : P.payBasis === "calendar" ? "calendar days in the month (Payrun Workbook method)" : "working days in the month (SOP section 4)"}. LOP comes from attendance (ATR-HR-02/03 v3.0): absence without approval, leave beyond balance, approved LWP, short days when no leave is left, unregularised missed punches, and working days before joining. Short days covered by leave are taken from the CL/SL balance (then EL) when you lock. Use "LOP adjust" for late-mark deductions or corrections. Travel claims are those verified by finance and not yet paid.`;
 }
 async function setPayStatus(r, status, paidOn){
   const patch = { status, paidOn: status === "Paid" ? (paidOn || r.paidOn || S.today) : "" };
@@ -4792,11 +4793,11 @@ function loadEarn(){
   drv.call({ op:"my_earn" }).then(r => { S.earn = { ym, for:mode, mode:r.mode, salary:Number(r.salary) || 0 }; renderHome(); }).catch(() => { S.earn = { ym, for:mode, mode:"percent" }; renderHome(); });
 }
 function earnedSoFar(){
-  const ym = ymOf(S.today), s = summarize(ym, S.cur, S.uid), cal = P.payBasis === "calendar", j = joinOf(S.uid);
-  const basis = cal ? daysIn(ym) : s.working;
+  const ym = ymOf(S.today), s = summarize(ym, S.cur, S.uid), thirty = P.payBasis === "thirty", cal = thirty || P.payBasis === "calendar", j = joinOf(S.uid);
+  const basis = thirty ? 30 : cal ? daysIn(ym) : s.working;
   const upto = s.days.filter(e => e.ds < S.today || (e.ds === S.today && e.has));
-  const elapsed = cal ? upto.length : upto.filter(e => !e.off).length;
-  const prejoin = j ? upto.filter(e => e.ds < j && !e.off).length : 0;
+  const elapsed = thirty ? Math.min(30, upto.length) : cal ? upto.length : upto.filter(e => !e.off).length;
+  const prejoin = j ? upto.filter(e => e.ds < j && (cal || !e.off)).length : 0;
   const lop = upto.reduce((a, e) => a + (e.lwp || 0), 0) + prejoin, paid = Math.max(0, elapsed - lop);
   let streak = 0;   // on-time working days in a row, counting back from today (offs and paid leave don't break it)
   for (let i = upto.length - 1; i >= 0; i--) { const e = upto[i]; if (e.off || (e.paidLeave && !e.lwp)) continue; if (e.worked === 1 && !e.late) streak++; else if (e.ds === S.today && e.open) continue; else break; }
