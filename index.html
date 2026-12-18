@@ -4082,8 +4082,8 @@ function payRow(id){
   if (locked) return { ...S.prDoc.final[id], status: row.status || S.prDoc.final[id].status, paidOn: row.paidOn || "", locked:true };
   const s = summarize(ym, S.prMonths[id], id);
   const j = joinOf(id); let prejoin = 0;
-  const thirty = P.payBasis === "thirty";   // fixed 30-day month: days before joining count as calendar days
-  if (j) for (let d = 1; d <= daysIn(ym); d++) { const ds = `${ym}-${pad(d)}`; if (ds < j && (thirty || isWorking(ds))) prejoin++; }
+  const thirty = P.payBasis === "thirty", calDays = thirty || P.payBasis === "calendar";   // calendar or 30-day month: days before joining count as calendar days
+  if (j) for (let d = 1; d <= daysIn(ym); d++) { const ds = `${ym}-${pad(d)}`; if (ds < j && (calDays || isWorking(ds))) prejoin++; }
   const salary = salaryFor(pay, ym), basis = thirty ? 30 : P.payBasis === "calendar" ? daysIn(ym) : s.working;
   const perDay = basis ? salary / basis : 0;
   const lopAtt = s.lwp + prejoin, adj = Number(row.adjLop) || 0, lop = Math.min(basis, Math.max(0, lopAtt + adj));
