@@ -30,6 +30,12 @@ const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0
 const dmy = (ds: string) => ds ? ds.slice(0, 10).split("-").reverse().join("/") : "";
 const inr = (n: number) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const ist = (ms: number) => new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+const ymLabel = (ym: string) => new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const daysTo = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
+function addMonthsS(ds: string, n: number) { const [y, m, d] = ds.slice(0, 10).split("-").map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const dim = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, dim)); return t.toISOString().slice(0, 10); }
+// a missed punch can be regularised until the 5th of the following month
+const regDeadline = (ds: string) => addMonthsS(ds.slice(0, 7) + "-01", 1).slice(0, 8) + "05";
+const REC_LABEL: Record<string, string> = { confirm: "confirm", extend: "extend probation", end: "not confirm" };
 function safeEq(a: string, b: string) { if (!a || !b || a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 
 // ---------- Drive bridge + email ----------
@@ -150,7 +156,7 @@ async function opAppraisal(c: Doc, b: Doc) {
 async function digest() {
   const auto = (await getDoc("config/automation")) || {}; if (auto.digest === false) return { ok: true, skipped: true };
   const [ms, r] = await Promise.all([members(), roles()]);
-  const cols = ["att", "decisions", "finance", "tickets", "loanreq", "cand", "exit", "life", "assetmine", "assetack", "fbreq", "paycheck"];
+  const cols = ["att", "decisions", "finance", "tickets", "loanreq", "cand", "exit", "life", "assetmine", "assetack", "fbreq", "paycheck", "probrec"];
   const got = Object.fromEntries(await Promise.all(cols.map(async c => [c, await listDocs(c)])));
   const top = (c: string) => Object.fromEntries((got[c] as any[]).filter(x => x.path.split("/").length === 2).map(x => [x.path.split("/")[1], x.data]));
   const A = top("att"), D = top("decisions"), F = top("finance"), T = top("tickets"), LR = top("loanreq"), X = top("exit"), LF = top("life"), AM = top("assetmine"), AK = top("assetack"), FB = top("fbreq");
@@ -179,11 +185,26 @@ async function digest() {
     if (x.stage === "nodues") add(ceo, `Approve ${nm(id)}'s F&F statement`); if (x.stage === "fnf") add(ceo, `Pay ${nm(id)}'s F&F (due ${dmy(x.fnf.due)})`);
     if (x.stage === "notice") { const hv = x.handover || {}, mg = (r[id] || {}).manager;
       if (!x.handoverNote) add(id, `Submit your handover before ${dmy(x.lwd)}`); else { if (mg && !(hv.h1 && hv.h1.ok)) add(mg, `Sign off ${nm(id)}'s handover`); if (!(hv.h3 && hv.h3.ok) || !(hv.h4 && hv.h4.ok)) add(ceo, `Sign off files and assets for ${nm(id)}'s exit`); }
-      if (!(hv.h5 && hv.h5.ok)) fins.forEach(f => add(f, `List advances and recoveries for ${nm(id)}'s exit`)); }
+      if (!(hv.h6 && hv.h6.ok)) add(ceo, `Close ${nm(id)}'s IT access (email, Drive, tools, client logins) by ${dmy(x.lwd)}`);
+      if (!(hv.h5 && hv.h5.ok)) fins.forEach(f => add(f, `List advances and recoveries for ${nm(id)}'s exit`));
+      else if (!(hv.h7 && hv.h7.ok) && ["h1", "h2", "h3", "h4", "h6"].every(k => hv[k] && hv[k].ok)) fins.forEach(f => add(f, `Give the Finance sign-off for ${nm(id)}'s exit`)); }
   }
   for (const [id, l] of Object.entries(LF) as [string, Doc][]) for (const t of (l.letters || [])) if (t.needsAccept && !t.acceptedAt) add(id, `Read and accept your ${String(t.title).toLowerCase()}`);
   for (const [id, a] of Object.entries(AM) as [string, Doc][]) for (const [aid, x] of Object.entries((a.items || {}) as Record<string, any>)) if (!(AK[id] || {})[aid]) add(id, `Acknowledge the ${String(x.type).toLowerCase()} assigned to you`);
   for (const [id, f] of Object.entries(FB) as [string, Doc][]) for (const [rid, q] of Object.entries((f.items || {}) as Record<string, any>)) { const ans = await getDoc(`fbans/${q.subject}/r/${id}`); if (!(ans && ans[rid])) add(id, `Give anonymous feedback about ${nm(q.subject)} by ${dmy(q.due)}`); }
+  // probation: remind the manager, HR and the CEO 30, 15 and 7 days before the end, on the day, then daily while overdue (never auto-confirmed)
+  { const pol = (await getDoc("config/policy")) || {}, PR = top("probrec"), today = todayIST(), hrs = ms.filter(m => m.role === "hr").map(m => m.user_id);
+    for (const [id, u] of Object.entries(r) as [string, any][]) {
+      if (!u || u.exited || u.confirmed || (u.etype || "employee") !== "employee" || !u.join || (X[id] && X[id].stage !== "withdrawn")) continue;
+      if (!ms.some(m => m.user_id === id && m.role !== "pending")) continue;
+      const end = u.probEnd || addMonthsS(u.join, Number(pol.probMonths) || 6), left = daysTo(today, end);
+      if (!([30, 15, 7].includes(left) || left <= 0)) continue;
+      const when = left > 0 ? `ends in ${left} days (${dmy(end)})` : left === 0 ? "ends today" : `ended on ${dmy(end)} and has no decision yet`, rec = PR[id] && PR[id].rec && PR[id].forEnd === end ? PR[id] : null;
+      if (!rec && u.manager && u.manager !== ceo) add(u.manager, `Probation: ${nm(id)}'s probation ${when}. Give your recommendation (confirm, extend or not confirm).`);
+      [ceo, ...hrs].forEach(x => add(x, `Probation: ${nm(id)}'s probation ${when}. ${rec ? `${rec.byName || "The manager"} recommends: ${REC_LABEL[rec.rec] || rec.rec}.` : "Waiting for the manager's recommendation."}`));
+    } }
+  // missed punch-out: remind until the regularisation deadline (5th of next month)
+  { const today = todayIST(); for (const [id, root] of Object.entries(A) as [string, Doc][]) { const lv = root.live; if (lv && lv.state === "in" && lv.date && lv.date < today && today <= regDeadline(lv.date)) add(id, `Regularise your missed punch-out on ${dmy(lv.date)} by ${dmy(regDeadline(lv.date))}, or it stays LOP`); } }
   let sent = 0;
   for (const m of ms.filter(m => m.role !== "pending")) { const lines = box[m.user_id]; if (!lines || !lines.length || !m.email) continue;
     if (await mail(m.email, `Atraski People: ${lines.length} thing${lines.length > 1 ? "s" : ""} waiting for you`, [`Good morning ${esc(String(m.name || "").split(" ")[0])},`, `<ul>${lines.slice(0, 25).map(x => `<li>${esc(x)}</li>`).join("")}</ul>`,
@@ -215,6 +236,69 @@ async function opNotifyReq(c: Doc, b: Doc) {
   for (const t of to) if (await mail(t, `${name} applied: ${what} · ${dates}`, [`New application in Atraski People:`, table,
     `<a href="${APP_URL}#team" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open to approve</a>`])) sent++;
   return { ok: true, sent };
+}
+
+// =====================================================================================
+// Payslips on request: employees can't open payslips themselves. They ask; HR or the CEO sends the PDF by email.
+// =====================================================================================
+const hrMails = (ms: any[], not: string) => [...new Set(ms.filter(m => m.user_id !== not && m.email && (m.role === "owner" || m.role === "hr")).map(m => String(m.email).toLowerCase()))];
+async function opPayslipReq(c: Doc, b: Doc) {
+  need(typeof b.ym === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym), "Pick a month.");
+  need(b.ym < todayIST().slice(0, 7), "You can ask for a payslip once the month is over.");
+  const cur = (await getDoc(`payreq/${c.uid}`)) || {};
+  need(!Object.values(cur.items || {}).some((x: any) => x.ym === b.ym && x.status === "requested"), "You've already asked for that month. HR will send it.");
+  const id = "q" + Date.now().toString(36), note = String(b.note || "").trim().slice(0, 300);
+  await patchDoc(`payreq/${c.uid}`, { items: { [id]: { ym: b.ym, note, at: Date.now(), status: "requested" } } });
+  const name = (await personOf(c.uid)).name || c.name || "Someone";
+  for (const t of hrMails(await members(), c.uid)) await mail(t, `${name} asked for the ${ymLabel(b.ym)} payslip`, [`<b>${esc(name)}</b> asked for their payslip for <b>${ymLabel(b.ym)}</b>${note ? `: "${esc(note)}"` : "."}`,
+    `<a href="${APP_URL}#payslips" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open to send it</a>`]);
+  return { ok: true, id };
+}
+async function opPayslipSend(c: Doc, b: Doc) {
+  need(c.role === "owner" || c.role === "hr", "Only HR or the CEO can send payslips.", 403);
+  need(typeof b.uid === "string" && typeof b.id === "string", "Bad request.");
+  const rq = await getDoc(`payreq/${b.uid}`), q = rq && rq.items && rq.items[b.id]; need(q, "Request not found.", 404);
+  need(q.status === "requested" || b.again, "This request has already been handled.");
+  if (b.decline) {
+    const why = String(b.note || "").trim(); need(why.length >= 5, "Say why, so the employee knows.");
+    await patchDoc(`payreq/${b.uid}`, { items: { [b.id]: { status: "declined", reply: why.slice(0, 300), by: c.uid, byName: c.name, doneAt: Date.now() } } });
+    return { ok: true, declined: true };
+  }
+  const pay = (await getDoc(`pay/${b.uid}`)) || {}, s = pay.slips && pay.slips[q.ym];
+  need(s, `There's no locked payslip for ${ymLabel(q.ym)} yet. Lock that month's pay run first.`, 409);
+  const p = await personOf(b.uid); need(p.email, "This person has no email address on file.");
+  const rows: [string, string][] = [["Monthly salary", inr(s.salary)], ["Paid days", `${s.paidDays} of ${s.basis}`], ["Loss of pay", `${s.lop || 0} day(s) · ${inr((s.salary || 0) - (s.gross || 0))}`], ["Gross earned", inr(s.gross)]];
+  if (s.recovery) rows.push(["Recovery", `- ${inr(s.recovery)}${s.recoveryNote ? " (" + s.recoveryNote + ")" : ""}`]);
+  if (s.travel) rows.push(["Travel claims", inr(s.travel)]); if (s.reimb) rows.push(["Reimbursement", inr(s.reimb)]); if (s.incentive) rows.push(["Incentive", inr(s.incentive)]);
+  rows.push(["Total payout", inr(s.total)]);
+  const blocks: Block[] = [{ t: "title", text: "PAYSLIP" }, { t: "p", text: `For the month of ${ymLabel(q.ym)}` },
+    { t: "kv", rows: [["Employee", p.name], ["Employee code", p.code || "-"], ["Designation", p.role], ["Department", p.dept || "-"], ["Company", p.company]] },
+    { t: "h", text: "Pay for the month" }, { t: "kv", rows },
+    { t: "note", text: `Status: ${s.status === "Paid" ? "Paid" + (s.paidOn ? " on " + dmy(s.paidOn) : "") : s.status === "Hold" ? "On hold" : "Due by the " + s.cycle + "th"}. This is a computer-generated payslip from Atraski People and needs no signature. It is confidential.` }];
+  const out = await pdf([...(await folderFor(b.uid, p.name)), "Payslips"], `Payslip ${q.ym} - ${cleanName(p.name)}`, blocks);
+  const sent = await mail(p.email, `Your payslip for ${ymLabel(q.ym)}`, [`Dear ${esc(p.name.split(" ")[0])},`, `Your payslip for <b>${ymLabel(q.ym)}</b> is attached.`, "Atraski HR"], [out.id]);
+  need(sent, "The payslip was saved to Drive, but the email didn't go out. Try again.", 502);
+  await patchDoc(`payreq/${b.uid}`, { items: { [b.id]: { status: "sent", by: c.uid, byName: c.name, doneAt: Date.now(), url: out.url, to: p.email } } });
+  return { ok: true, to: p.email };
+}
+
+// =====================================================================================
+// Probation: the reporting manager recommends; HR or the CEO decides (the drive function issues the letters)
+// =====================================================================================
+async function opProbRec(c: Doc, b: Doc) {
+  need(typeof b.uid === "string" && b.uid !== c.uid, "Pick a team member.");
+  const u = (await roles())[b.uid]; need(u, "Unknown person.", 404);
+  need(c.role === "owner" || c.role === "hr" || u.manager === c.uid, "Only their reporting manager can recommend.", 403);
+  need(["confirm", "extend", "end"].includes(b.rec), "Pick a recommendation.");
+  const note = String(b.note || "").trim(); need(note.length >= 10, "Write a few lines on their work and the reason.");
+  need(/^\d{4}-\d{2}-\d{2}$/.test(String(b.forEnd || "")), "Missing the probation end date.");
+  const rec = { forEnd: b.forEnd, rec: b.rec, months: b.rec === "extend" ? Math.min(3, Math.max(1, Number(b.months) || 1)) : null, note: note.slice(0, 1500), by: c.uid, byName: c.name, at: Date.now() };
+  const prev = (await getDoc(`probrec/${b.uid}`)) || {};
+  await putDoc(`probrec/${b.uid}`, { ...rec, history: [...(prev.history || []), ...(prev.rec ? [{ forEnd: prev.forEnd, rec: prev.rec, months: prev.months, note: prev.note, by: prev.by, byName: prev.byName, at: prev.at }] : [])].slice(-10) });
+  const name = (await personOf(b.uid)).name;
+  for (const t of hrMails(await members(), c.uid)) await mail(t, `Probation: ${c.name || "The manager"} recommends to ${REC_LABEL[b.rec]} ${name}`, [`<b>${esc(c.name || "The manager")}</b> recommends to <b>${REC_LABEL[b.rec]}${rec.months ? ` by ${rec.months} month(s)` : ""}</b> for ${esc(name)}.`, `"${esc(rec.note)}"`,
+    `<a href="${APP_URL}#life" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open to decide</a>`]);
+  return { ok: true };
 }
 
 // =====================================================================================
@@ -259,6 +343,9 @@ Deno.serve(async req => {
     const c = await caller(req);
     switch (b.op) {
       case "notify_req": return json(await opNotifyReq(c, b));
+      case "payslip_req": return json(await opPayslipReq(c, b));
+      case "payslip_send": return json(await opPayslipSend(c, b));
+      case "prob_rec": return json(await opProbRec(c, b));
       case "letter_accept": return json(await opLetterAccept(c, b));
       case "appraisal": return json(await opAppraisal(c, b));
       case "digest": need(c.role === "owner", "Only the CEO.", 403); return json(await digest());

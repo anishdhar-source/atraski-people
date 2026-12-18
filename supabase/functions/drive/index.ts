@@ -324,7 +324,9 @@ const HANDOVER: { k: string; label: string; who: "manager" | "ceo" | "finance" }
   { k: "h2", label: "Walkthrough of each live account or project to the successor", who: "manager" },
   { k: "h3", label: "All files moved to the Atraski Drive; local copies deleted", who: "ceo" },
   { k: "h4", label: "All company assets returned with accessories (ATR-HR-07)", who: "ceo" },
+  { k: "h6", label: "IT access closed: work email, Drive, tools and client logins removed or handed over", who: "ceo" },
   { k: "h5", label: "Advances, claims and recoveries listed (ATR-HR-09)", who: "finance" },
+  { k: "h7", label: "Finance sign-off: F&F inputs checked (salary, claims, recoveries)", who: "finance" },
 ];
 function workingDaysBetween(a: string, b: string) { let n = 0; for (let d = a; d < b; d = L.addDays(d, 1)) if (new Date(d + "T00:00:00Z").getUTCDay() !== 0) n++; return n; }
 async function startExit(uid: string, o: { by: "employee" | "company"; reason: string; noticeDays?: number; start?: string }) {
@@ -363,12 +365,13 @@ async function opExitSign(c: Caller, b: Doc) {
   need(allowed, "You can't sign off this item.", 403);
   need(b.uid !== c.uid, "You can't sign off your own handover.", 403);
   if (item!.k === "h1" || item!.k === "h2") need(ex!.handoverNote, "The employee hasn't submitted the handover yet.");
+  if (item!.k === "h7" && b.ok !== false) need(HANDOVER.filter(h => h.k !== "h7").every(h => ex!.handover && ex!.handover[h.k] && ex!.handover[h.k].ok), "Finance signs off last, after every other clearance step is done.");
   const ok = b.ok !== false, at = nowMs();
   const rec: Doc = { ok, by: c.uid, byName: c.name, at, note: String(b.note || "").slice(0, 300) };
   if (item!.k === "h5") rec.amounts = { advances: Math.max(0, Number(b.advances) || 0), assets: Math.max(0, Number(b.assets) || 0), other: Math.max(0, Number(b.other) || 0) };
   if (item!.k === "h4") rec.amounts = { assets: Math.max(0, Number(b.assets) || 0) };
   let next = await patchDoc(`exit/${b.uid}`, { handover: { [item!.k]: rec }, history: [...(ex!.history || []), { at, what: `${item!.label.split(":")[0]}: ${ok ? "signed off" : "not accepted"} by ${c.name}` }] });
-  // 6) No Dues Certificate once 1–5 are signed
+  // No Dues Certificate once every clearance step is signed
   if (HANDOVER.every(h => next.handover && next.handover[h.k] && next.handover[h.k].ok) && !next.ndc) {
     const { p } = await personOf(b.uid), s = await signer(), ref = await nextRef("NDC");
     const ms = await members(), nm = (id: string) => (ms.find(x => x.user_id === id) || {} as any).name || "";
@@ -399,7 +402,7 @@ async function opExitCancel(c: Caller, b: Doc) {
 }
 async function opFnf(c: Caller, b: Doc) {
   need(c.role === "owner", "Only the CEO can approve the full-and-final settlement.", 403);
-  const ex = await getDoc(`exit/${b.uid}`); need(ex && ex.stage === "nodues", "The No Dues Certificate comes first: all five handover items must be signed off.");
+  const ex = await getDoc(`exit/${b.uid}`); need(ex && ex.stage === "nodues", "The No Dues Certificate comes first: every clearance step must be signed off.");
   const lines = (x: any) => (Array.isArray(x) ? x : []).filter((l: any) => l && l[0]).map((l: any) => [String(l[0]).slice(0, 80), Math.round(Number(l[1]) || 0)] as L.FnfLine);
   const earn = lines(b.earn), less = lines(b.less); need(earn.length, "Add the earnings.");
   const { p } = await personOf(b.uid), s = await signer(), ref = await nextRef("FNF"), due = L.addDays(ex!.lwd, 45);
@@ -483,7 +486,7 @@ async function nightly() {
   items.push({ action: "sheet", path: ["Hiring"], name: "Candidates", tabs: [{ name: "Candidates", rows: [["Name","Email","Role","Company","Category","Monthly CTC","Joining","Stage","LOI","LOI accepted","Added"],
     ...cands.map(({ data: x }) => [x.name, x.email, x.role, x.company, x.etype, x.ctc || "", x.join || "", x.stage, x.loi ? x.loi.ref : "", x.loi && x.loi.acceptedAt ? ist(x.loi.acceptedAt, false) : "", x.createdAt ? ist(x.createdAt, false) : ""])] }] });
   items.push({ action: "sheet", path: ["Exits"], name: "Exit register", tabs: [{ name: "Exits", rows: [["Code","Employee","Stage","Resigned on","Notice (days)","Last working day","By","Reason","Handover submitted","Signed items","F&F net","F&F due","Paid on","Relieving letter"],
-    ...exits.filter(x => x.path.split("/").length === 2).map(({ path, data: x }) => { const id = uidOf(path); return [code(id), nm(id), x.stage, x.resignedOn, x.notice, x.lwd, x.by, x.reason, x.handoverNote ? ist(x.handoverNote.at, false) : "", Object.values(x.handover || {}).filter((h: any) => h.ok).length + "/5", x.fnf ? x.fnf.net : "", x.fnf ? x.fnf.due : "", x.paidOn || "", x.relieving ? x.relieving.url : ""]; })] }] });
+    ...exits.filter(x => x.path.split("/").length === 2).map(({ path, data: x }) => { const id = uidOf(path); return [code(id), nm(id), x.stage, x.resignedOn, x.notice, x.lwd, x.by, x.reason, x.handoverNote ? ist(x.handoverNote.at, false) : "", Object.values(x.handover || {}).filter((h: any) => h.ok).length + "/" + HANDOVER.length, x.fnf ? x.fnf.net : "", x.fnf ? x.fnf.due : "", x.paidOn || "", x.relieving ? x.relieving.url : ""]; })] }] });
   const out = await gas({ action: "batch", items });
   const errs = (out.results || []).filter((x: any) => !x.ok).map((x: any) => x.error);
   await putDoc("drivelog/status", { at: nowMs(), ok: !errs.length, files: (out.results || []).length, errors: errs.slice(0, 5) });

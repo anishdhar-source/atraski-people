@@ -295,7 +295,7 @@ async function openAccess(){
 const drive = {
   async call(body){
     const { data } = await sb.auth.getSession(); const tok = data && data.session && data.session.access_token;
-    const fn = ["notify_req", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
+    const fn = ["notify_req", "payslip_req", "payslip_send", "prob_rec", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
     const r = await fetch(SB_URL + "/functions/v1/" + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The server answered " + r.status));
@@ -919,7 +919,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="row"><button class="btn primary" id="lfInvite" type="button">Send invite</button><span class="muted" id="lfInviteMsg" style="font-size:13px"></span></div>
     </div>
     <div class="panel stack"><div class="row between"><div><span class="eyebrow">Steps 2–4 · details → LOI → joining</span><h2>Candidates</h2></div><div class="row" id="lfCandFilter"></div></div><div class="list" id="lfCands"></div></div>
-    <div class="panel stack"><div><span class="eyebrow">ATR-HR-01 · shows 30 days before probation ends</span><h2>Probation reviews</h2></div><div class="list" id="lfProb"></div></div>
+    <div class="panel stack"><div><span class="eyebrow">ATR-HR-01 · reminders at 30, 15 and 7 days · manager recommends, HR decides</span><h2>Probation reviews</h2></div><div class="list" id="lfProb"></div></div>
     <div class="panel stack">
       <div class="row between"><div><span class="eyebrow">ATR-HR-10 · resignation → handover → No Dues → F&amp;F → relieving letter</span><h2>Exits</h2></div><button class="btn sm" id="lfSepBtn" type="button">Start a separation</button></div>
       <div id="lfSep" class="lrow" hidden></div>
@@ -1066,7 +1066,14 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
   <section id="v-payslips" class="stack" hidden>
     <div class="panel stack" id="payslipPanel">
       <div><span class="eyebrow">Monthly pay statements</span><h2>My payslips</h2></div>
+      <p class="muted" style="margin:0;font-size:13px">Payslips are made automatically when the month's pay run is locked. Ask for the month you need and HR emails you the PDF.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><select id="psMonth" style="width:auto"></select><input id="psNote" placeholder="What it's for (optional)" style="flex:1;min-width:180px"><button class="btn primary sm" id="psAsk" type="button">Request payslip</button></div>
       <div class="list" id="payslips"></div>
+    </div>
+    <div class="panel stack" id="psHrPanel" hidden>
+      <div><span class="eyebrow">HR · CEO</span><h2>Payslip requests</h2></div>
+      <p class="muted" style="margin:0;font-size:13px">"Send payslip" makes the PDF from the locked pay run, saves it in the person's Drive folder and emails it to them.</p>
+      <div class="list" id="psHrList"></div>
     </div>
   </section>
 
@@ -1983,7 +1990,7 @@ function evalDay(ds, rec, appr, joined, id){
   }
   if (isToday && open) return { ...base, code:"in", label: mode === "wfh" ? "WFH · working" : "In office" };
   if (open) return { ...base, code:"missed", label:"Missed punch · LWP", lwp:1 };
-  if (rec.edited && !appr.some(r => r.kind === "reg" && r.from === ds)) return { ...base, code:"missed", label:"Regularisation pending", lwp:1 };
+  if (rec.edited && !appr.some(r => r.kind === "reg" && r.from === ds)) return { ...base, code:"missed", label: today > regDeadline(ds) ? "Not regularised · LOP" : "Regularisation pending", lwp:1 };
   const need = Number(P.fullHours) - (sl ? (mins(sl.end) - mins(sl.start)) / 60 : 0);
   const hrs = ms / 36e5;
   if (hrs >= need - 0.001) return { ...base, code: uwfh ? "uwfh" : mode, label: uwfh ? "WFH · unapproved" : mode === "wfh" ? "WFH" : "Office", worked:1 };
@@ -2111,6 +2118,7 @@ function stats(el, s){
   el.replaceChildren(...items.map(([v,l]) => h("div", { class:"stat" }, h("b", { text:v }), h("span", { text:l }))));
 }
 function flagsEl(list){ return list && list.length ? h("div", { class:"flags" }, ...list.map(f => h("span", { class: "flag" + (f.red ? " red" : ""), text: f.t || f }))) : null; }
+const regDeadline = ds => shiftYM(ds.slice(0, 7), 1) + "-05";   // missed punches can be regularised until the 5th of the next month
 function missedLive(){ const l = S.root && S.root.live; return l && l.state === "in" && l.date !== S.today ? l : null; }
 
 function renderMe(){
@@ -2215,7 +2223,7 @@ function renderRules(){
     ["Leave (ATR-HR-03): ", `${lyJoin() ? "leave year runs from each person's joining date to the day before that date next year" : "leave year is January–December"}. CL/SL: 1 a month (12 a year for confirmed staff; 6 in probation; interns 3 or 6). EL: 15 a year, only after 12 months of service. Bereavement: 3 days. No leave in the first ${P.firstDaysNoLeave} days.`],
     ["Taking leave: ", `CL/SL at most ${P.clMaxRun} days in a row (1 day a month, not consecutive, for interns, trainees and provisional staff). Sick leave of 2+ days needs a certificate. EL: ${P.elNoticeDays} days' notice, max ${P.elMaxRun} days, once a quarter.`],
     ["Sandwich rule (§8): ", `weekly offs and holidays between two days of leave count as leave, for every leave type. No paid leave during the notice period.${P.v4From ? ` Leave revision v4.0 starts ${dLong(P.v4From)}.` : ""}`]]),
-    ["LOP: ", "only days not worked and not covered by leave: absence without approval, leave beyond your balance, approved LWP, short days with no leave left, and missed punches not regularised by the next working day."],
+    ["LOP: ", "only days not worked and not covered by leave: absence without approval, leave beyond your balance, approved LWP, short days with no leave left, and missed punches not regularised by the 5th of the next month."],
     ["WFH (ATR-HR-04): ", `${P.wfhPerMonth} day a month, 2 working days ahead. Confirmed staff can combine up to ${P.wfhPerQuarter} in a quarter (7 working days ahead) or ${P.wfhPerHalf} in a half-year (15 days ahead, Business Head approves). Not in the first ${P.wfhFirstDays} days. Punch in and work 8 hours as usual.`],
     ["Holidays: ", `fixed holidays are on the calendar. Pick ${P.optionalPerYear} optional holidays a year, applied ${P.optionalNoticeDays} days ahead.`]];
   $("#rulesList").replaceChildren(...items.map(([b, t]) => h("li", null, h("b", { text:b }), t)));
@@ -2230,8 +2238,11 @@ function renderBanners(){
   const m = missedLive();
   if (m) {
     const inp = h("input", { type:"time", id:"fixTime", style:"width:auto", value:"19:00" });
-    b.push(h("div", { class:"banner" }, h("span", null, "You didn't punch out on ", h("b", { text: dLabel(m.date) }), ` (in since ${tLabel(m.since)}). When did you stop? Until your manager approves this, the day counts as LWP.`),
-      inp, h("button", { class:"btn primary sm", type:"button", onclick: () => fixMissed(m, inp.value), text:"Request regularisation" })));
+    const late = S.today > regDeadline(m.date);
+    b.push(h("div", { class:"banner" + (late ? " err" : "") }, h("span", null, "You didn't punch out on ", h("b", { text: dLabel(m.date) }), late
+        ? ` (in since ${tLabel(m.since)}). The deadline to regularise it was ${dLong(regDeadline(m.date))}, so the day stays LOP. Enter when you stopped to close the day.`
+        : ` (in since ${tLabel(m.since)}). When did you stop? Request regularisation by ${dLong(regDeadline(m.date))}. Until your manager approves it, the day counts as LOP; after the deadline it stays LOP.`),
+      inp, h("button", { class:"btn primary sm", type:"button", onclick: () => fixMissed(m, inp.value, late), text: late ? "Close the day" : "Request regularisation" })));
   }
   const host = $("#banners");
   if (host.querySelector("#fixTime") && m) return;
@@ -2749,7 +2760,10 @@ const CSTAGE = { invited:["Invited · waiting for details","c-pending"], returne
   loi_accepted:["LOI accepted · joining next","c-approved"], declined:["Declined","c-absent"], joined:["Joined","c-wfh"] };
 const XSTAGE = { notice:["Serving notice","c-pending"], nodues:["No Dues issued · approve F&F","c-office"], fnf:["F&F approved · pay it","c-office"], closed:["Closed · relieved","c-approved"], withdrawn:["Withdrawn","c-absent"] };
 const HANDOVER = [["h1","Handover note: tasks, status, deadlines, client contacts and logins","manager"],["h2","Walkthrough of each live account or project to the successor","manager"],
-  ["h3","All files moved to the Atraski Drive; local copies deleted","ceo"],["h4","All company assets returned with accessories (ATR-HR-07)","ceo"],["h5","Advances, claims and recoveries listed (ATR-HR-09)","finance"]];
+  ["h3","All files moved to the Atraski Drive; local copies deleted","ceo"],["h4","All company assets returned with accessories (ATR-HR-07)","ceo"],
+  ["h6","IT access closed: work email, Drive, tools and client logins removed or handed over","ceo"],["h5","Advances, claims and recoveries listed (ATR-HR-09)","finance"],
+  ["h7","Finance sign-off: F&F inputs checked (salary, claims, recoveries)","finance"]];
+const exitReadyForFinance = ex => HANDOVER.filter(([k]) => k !== "h7").every(([k]) => ex.handover && ex.handover[k] && ex.handover[k].ok);
 const appUrl = () => location.href.replace(/[#?].*$/, "").replace(/index\.html$/, "");
 async function srv(body, okMsg, key){
   if (!drv) { toast("This needs the live app."); return null; }
@@ -2771,6 +2785,17 @@ const finalInFnf = (id, ym) => { const ex = S.exits[id]; return !!(ex && ex.stag
 // where the exit workflow's F&F settles that month.
 const payIds = () => Object.keys(S.team).filter(id => { const p = S.ppl[id]; if (p && p.shared) return false; if (p && p.exited && !(p.exitedOn && ymOf(p.exitedOn) >= S.prYM)) return false; return !finalInFnf(id, S.prYM); })
   .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+const REC_TXT = { confirm:"Confirm", extend:"Extend probation", end:"Not confirm" };
+function probRecOf(id){ const r = (S.probRec || {})[id], end = probEndOfP(id); return r && r.rec && end && r.forEnd === end ? r : null; }
+function probRecText(id){ const r = probRecOf(id); return r ? `${r.byName || "Manager"} recommends: ${REC_TXT[r.rec]}${r.months ? ` by ${r.months} month${r.months > 1 ? "s" : ""}` : ""} · "${r.note}"` : "Waiting for the manager's recommendation"; }
+function probStage(end){ const d = Math.round((parseD(end) - parseD(S.today)) / 864e5); return d < 0 ? `overdue by ${-d} day${d === -1 ? "" : "s"}` : d === 0 ? "ends today" : `${d} day${d === 1 ? "" : "s"} left`; }
+function recommendProb(id, rec){
+  const end = probEndOfP(id); if (!end) return;
+  let months = null; if (rec === "extend") { const m = prompt("Extend by how many months? (1 to 3)", "1"); if (m === null) return; months = Math.min(3, Math.max(1, Number(m) || 1)); }
+  const note = prompt(rec === "confirm" ? `Why should ${nameOf(id)} be confirmed? A few lines on their work.` : rec === "extend" ? "What needs to improve during the extension, and the goals?" : "Why shouldn't they be confirmed?");
+  if (!note) return; if (note.trim().length < 10) { toast("Write at least a sentence."); return; }
+  srv({ op:"prob_rec", uid:id, rec, months, note, forEnd: end }, "Recommendation sent to HR.");
+}
 function probEndOfP(id){ const p = person(id), j = joinOf(id); if (etypeOf(id) !== "employee" || !j || p.confirmed) return null; return p.probEnd || addMonthsD(j, Number(P.probMonths)); }
 function noticeFor(id, on){
   const p = person(id), j = joinOf(id); if (p.notice) return Number(p.notice);
@@ -2871,7 +2896,6 @@ function fnfSuggest(id, ex){
   const earn = [sal.line];
   { const el = leaveLeft(id).el; if (el > 0) earn.push([`EL encashment: ${num1(el)} days × basic ÷ 30`, Math.round(el * basic / 30)]); }
   const ready = tripsOf(id).filter(t => tripState(id, t).k === "ready").reduce((a, t) => a + claimTotal(t), 0); if (ready) earn.push(["Approved travel claims (ATR-HR-08)", ready]);
-  const yrs = joinOf(id) ? Math.floor(monthsBetween(joinOf(id), ex.lwd) / 12) : 0; if (yrs >= 5) earn.push([`Gratuity: 15/26 × basic × ${yrs} years`, Math.round(15 / 26 * basic * yrs)]);
   const less = [], hv = ex.handover || {};
   // notice shortfall: the last day was brought forward; recover unserved days unless the CEO waived them (then delete the line)
   if (ex.lwdChanged && ex.lwdChanged.from > ex.lwd) { const n = Math.round((parseD(ex.lwdChanged.from) - parseD(ex.lwd)) / 864e5); less.push([`Notice shortfall: ${n} day${n === 1 ? "" : "s"} × gross ÷ 30 (delete if notice was waived)`, Math.round(n * gross / 30)]); }
@@ -2895,13 +2919,13 @@ function handoverList(id, ex, viewer){
   const hv = ex.handover || {}, me = S.uid, mgr = mgrOf(id);
   return h("div", null, ...HANDOVER.map(([k, label, who]) => { const x = hv[k];
     const can = id !== me && ex.stage === "notice" && (canCirculate() || (who === "manager" && mgr === me) || (who === "finance" && S.finance));
-    const need = who === "manager" ? (mgr ? nameOf(mgr) : "Manager") : who === "finance" ? "Finance" : "CEO";
+    const need = (who === "manager" ? (mgr ? nameOf(mgr) : "Manager") : who === "finance" ? "Finance" : "CEO / HR") + (k === "h7" && !exitReadyForFinance(ex) ? " · after every other step is done" : "");
     const act = !can ? null : x && x.ok ? null : h("div", { class:"row", style:"gap:6px" },
       busyBtn(`s_${id}_${k}`, "Sign off", () => { let extra = {}; if (k === "h5" || k === "h4") { const a = prompt(k === "h5" ? "Advances to recover (₹, 0 if none):" : "Value of unreturned assets (₹, 0 if none):", "0"); if (a === null) return; extra = k === "h5" ? { advances: Number(a) || 0 } : { assets: Number(a) || 0 }; } return srv({ op:"exit_sign", uid:id, item:k, ...extra }, "Signed off", `s_${id}_${k}`); }, "good"),
       h("button", { class:"btn sm", type:"button", onclick: () => { const n = prompt("What's missing? The employee sees this."); if (n) srv({ op:"exit_sign", uid:id, item:k, ok:false, note:n }, "Marked as not done", `s_${id}_${k}`); }, text:"Not done…" }));
     return h("div", { class:"hitem" }, h("span", { class:"tick" + (x ? x.ok ? " ok" : " no" : ""), text: x ? x.ok ? "✓" : "!" : "·" }),
       h("div", null, h("div", { style:"font-size:13px;font-weight:600", text: label }), h("div", { class:"meta", text: x ? `${x.ok ? "Signed off" : "Not accepted"} by ${x.byName || nameOf(x.by)} · ${dLabel(ymd(new Date(x.at)))}${x.note ? " · " + x.note : ""}${x.amounts ? " · " + Object.entries(x.amounts).filter(a => a[1]).map(([a, v]) => `${a} ${inr(v)}`).join(", ") : ""}` : `Signs off: ${need}` })), act); }),
-    h("div", { class:"hitem" }, h("span", { class:"tick" + (ex.ndc ? " ok" : ""), text: ex.ndc ? "✓" : "·" }), h("div", null, h("div", { style:"font-size:13px;font-weight:600", text:"No Dues Certificate" }), h("div", { class:"meta", text: ex.ndc ? `${ex.ndc.ref} issued automatically` : "Issued automatically when items 1–5 are signed off" })), ex.ndc && canCirculate() && ex.ndc.url ? h("a", { class:"btn sm", href: ex.ndc.url, target:"_blank", rel:"noopener", text:"PDF" }) : null));
+    h("div", { class:"hitem" }, h("span", { class:"tick" + (ex.ndc ? " ok" : ""), text: ex.ndc ? "✓" : "·" }), h("div", null, h("div", { style:"font-size:13px;font-weight:600", text:"No Dues Certificate" }), h("div", { class:"meta", text: ex.ndc ? `${ex.ndc.ref} issued automatically` : "Issued automatically when every step above is signed off" })), ex.ndc && canCirculate() && ex.ndc.url ? h("a", { class:"btn sm", href: ex.ndc.url, target:"_blank", rel:"noopener", text:"PDF" }) : null));
 }
 function exitCard(id, ex){
   const st = XSTAGE[ex.stage] || [ex.stage, ""], key = "x_" + id;
@@ -2993,7 +3017,8 @@ function renderLife(){
   // probation
   const due = teamIds().map(id => ({ id, end: probEndOfP(id) })).filter(x => x.end && x.end <= addDays(S.today, 30) && !(S.exits[x.id] && S.exits[x.id].stage !== "withdrawn")).sort((a, b) => a.end.localeCompare(b.end));
   $("#lfProb").replaceChildren(...(due.length ? due.map(({ id, end }) => { const key = "p_" + id, months = h("select", { style:"width:auto" }, ...[1, 2, 3].map(m => h("option", { value:m, text:`${m} month${m > 1 ? "s" : ""}` }))), why = h("input", { placeholder:"Reasons and goals (for an extension or an end)", style:"flex:1;min-width:200px" });
-      return h("div", { class:"lcard" }, h("div", { class:"lhead" }, h("div", null, h("div", { class:"lname", text: nameOf(id) }), h("div", { class:"lsub", text:`${person(id).pos || ""} · joined ${dLong(joinOf(id))} · probation ${end < S.today ? "ended" : "ends"} ${dLong(end)}${person(id).probExtended ? " (already extended once)" : ""}` })), h("span", { class:"pill " + (end < S.today ? "c-absent" : "c-pending"), text: end < S.today ? "Overdue" : "Due soon" })),
+      return h("div", { class:"lcard" }, h("div", { class:"lhead" }, h("div", null, h("div", { class:"lname", text: nameOf(id) }), h("div", { class:"lsub", text:`${person(id).pos || ""} · joined ${dLong(joinOf(id))} · probation ${end < S.today ? "ended" : "ends"} ${dLong(end)}${person(id).probExtended ? " (already extended once)" : ""}` })), h("span", { class:"pill " + (end < S.today ? "c-absent" : "c-pending"), text: end < S.today ? "Overdue" : probStage(end) })),
+        h("div", { class: probRecOf(id) ? "meta" : "meta muted", style:"margin:4px 0", text: probRecText(id) + (mgrOf(id) ? "" : " (no reporting manager set)") }),
         h("div", { class:"lrow" }, busyBtn(key, "Confirm · issue confirmation letter", () => srv({ op:"probation", uid:id, outcome:"confirm" }, "Confirmed. Confirmation letter sent.", key), "good"),
           person(id).probExtended ? null : months, person(id).probExtended ? null : h("button", { class:"btn sm", type:"button", onclick: () => srv({ op:"probation", uid:id, outcome:"extend", months: Number(months.value), reason: why.value }, "Probation extended. Letter sent.", key), text:"Extend" }),
           h("button", { class:"btn sm bad", type:"button", onclick: () => { if (confirm(`End ${nameOf(id)}'s employment after probation with 15 days' notice?`)) srv({ op:"probation", uid:id, outcome:"end", reason: why.value || "Probation not confirmed" }, "Separation started with 15 days' notice.", key); }, text:"End" }), why)); })
@@ -3791,15 +3816,15 @@ function punch(){
     }
   }).catch(onWriteErr).finally(() => { S.busy = false; renderMe(); });
 }
-function fixMissed(lv, hhmm){
+function fixMissed(lv, hhmm, late){
   if (!hhmm) { toast("Enter the time you stopped working."); return; }
   enqueue(async () => {
     const ref = monthRef(lv.date), dd = lv.date.slice(8), snap = await ref.get();
     const rec = clone(snap.data() && snap.data().days && snap.data().days[dd]);
     const out = parseD(lv.date); const [a,b] = hhmm.split(":").map(Number); out.setHours(a, b, 0, 0);
     if (rec) { const open = rec.s.find(s => !s.o); if (open) { if (out.getTime() <= open.i) throw { code:"bad_time" }; open.o = out.getTime(); rec.edited = true; await writeDay(ref, snap, dd, rec); } }
-    await rootRef().update({ live: { date: lv.date, state:"out", mode: lv.mode, since: out.getTime() }, requests: { [rid()]: { kind:"reg", type:"reg", from: lv.date, out: hhmm, reason:"Missed punch-out", at: Date.now() } } });
-    toast("Regularisation request sent. The day counts as LWP until it's approved.");
+    await rootRef().update({ live: { date: lv.date, state:"out", mode: lv.mode, since: out.getTime() }, ...(late ? {} : { requests: { [rid()]: { kind:"reg", type:"reg", from: lv.date, out: hhmm, reason:"Missed punch-out", at: Date.now() } } }) });
+    toast(late ? "Day closed. It stays LOP because the regularisation deadline has passed." : "Regularisation request sent. The day counts as LOP until it's approved.");
   }).catch(e => { if (e && e.code === "bad_time") toast("The punch-out has to be after your punch-in time."); else onWriteErr(e); });
 }
 function withdraw(id){ enqueue(() => rootRef().update({ requests: { [id]: { withdrawn: true } } })).then(() => toast("Request withdrawn")).catch(onWriteErr); }
@@ -4118,7 +4143,7 @@ function renderPayHist(){
 function renderPayrun(){
   if (!prAccess() || $("#v-payrun").hidden) return;
   renderPayHist();
-  for (const k of ["#prSwitch", "#prLock", "#prDrive"]) $(k).hidden = !S.owner;
+  for (const k of ["#prLock", "#prDrive"]) $(k).hidden = !S.owner; $("#prSwitch").hidden = true;   // employees never open payslips themselves; HR sends them on request
   $("#prEyebrow").textContent = S.owner ? "CEO and HR Admin · finance sees it only when it's sent for a check" : `${S.tech ? "Tech Admin" : "HR Admin"} · prepare the figures and send to finance. Only the CEO sets salaries and locks the pay run.`;
   if ($("#v-payrun").contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== "prMonth") return;
   const ym = S.prYM, locked = S.prDoc && S.prDoc.status === "locked";
@@ -4271,7 +4296,7 @@ async function lockPayrun(){
         if (r.tripIds.length) { const dref = db.doc(`finance/${r.id}`), upd = Object.fromEntries(r.tripIds.map(tid => ["t_" + tid, { paidYM: ym }])); if (S.finDec[r.id]) await dref.update(upd); else await dref.set(upd); }
       }
     });
-    toast(S.payOn ? `Locked. ${rows.length} payslips are visible to employees.` : `Locked. ${rows.length} payslips saved. Employees will see them when you switch payslips on.`);
+    toast(`Locked. ${rows.length} payslips saved. Employees get theirs from HR on request.`);
     if (S.drvAdmin && S.drvAdmin.url) setTimeout(() => payrunToDrive(ym, true), 1200);
   } catch { toast("Couldn't lock the pay run. Try again."); }
 }
@@ -4307,16 +4332,30 @@ async function importSalaries(){
 // employee payslips
 function renderPayslips(){
   const host = $("#payslips"); if (!host) return;
-  const slips = Object.values((S.myPay && S.myPay.slips) || {}).sort((a, b) => b.ym.localeCompare(a.ym));
-  if (!S.payOn && !S.owner) { host.replaceChildren(h("div", { class:"empty", text:"Payslips aren't open yet. HR will tell you when they are available." })); return; }
-  const note = S.owner && !S.payOn ? h("div", { class:"banner", text:"Payslips are switched off, so employees can't see them. Turn them on from the Pay run page." }) : null;
-  if (!slips.length) { host.replaceChildren(...[note, h("div", { class:"empty", text:"No payslips yet. They appear here after a month's pay run is locked." })].filter(Boolean)); return; }
-  host.replaceChildren(...(note ? [note] : []), ...slips.slice(0, 12).map(s => h("div", { class:"item", style:"align-items:flex-start" },
-    h("div", { style:"min-width:0;flex:1" }, h("div", { style:"font-weight:600", text: ymLabel(s.ym) }),
-      h("dl", { class:"kv", style:"margin-top:6px" }, ...[["Monthly salary", inr(s.salary)],["Paid days", `${num1(s.paidDays)} of ${s.basis}`],["Loss of pay", `${num1(s.lop)} day${s.lop === 1 ? "" : "s"} · ${inr(s.salary - s.gross)}`],["Gross earned", inr(s.gross)],
-        ...(s.recovery ? [["Recovery", `− ${inr(s.recovery)}${s.recoveryNote ? " (" + s.recoveryNote + ")" : ""}`]] : []), ...(s.travel ? [["Travel claims", inr(s.travel)]] : []), ...(s.reimb ? [["Reimbursement", inr(s.reimb)]] : []), ...(s.incentive ? [["Incentive", inr(s.incentive)]] : []),
-        ["Total payout", inr(s.total)]].flatMap(([k, v]) => [h("dt", { text:k }), h("dd", { text:v })]))),
-    h("div", { class:"stack", style:"gap:6px;justify-items:end" }, h("span", { class:"pill " + (s.status === "Paid" ? "c-approved" : s.status === "Hold" ? "c-absent" : "c-pending"), text: s.status === "Paid" ? `Paid ${s.paidOn ? dLong(s.paidOn) : ""}` : s.status === "Hold" ? "On hold" : `Due by ${s.cycle}th` })))));
+  const sel = $("#psMonth"), j = joinOf(S.uid) || "2025-01-01", opts = [];
+  for (let ym = shiftYM(ymOf(S.today), -1); ym >= j.slice(0, 7) && opts.length < 24; ym = shiftYM(ym, -1)) opts.push(ym);
+  if (sel.options.length !== opts.length) sel.replaceChildren(...opts.map(ym => h("option", { value: ym, text: ymLabel(ym) })));
+  const mine = Object.entries((S.myPayReq && S.myPayReq.items) || {}).sort((x, y) => y[1].at - x[1].at);
+  host.replaceChildren(...(mine.length ? mine.slice(0, 24).map(([, q]) => h("div", { class:"item" }, h("div", { style:"flex:1;min-width:0" }, h("div", { style:"font-weight:600", text: ymLabel(q.ym) }),
+      h("div", { class:"meta", text: `Asked ${dLabel(ymd(new Date(q.at)))}${q.note ? " · " + q.note : ""}${q.status === "declined" && q.reply ? " · HR: " + q.reply : ""}` })),
+      h("span", { class:"pill " + (q.status === "sent" ? "c-approved" : q.status === "declined" ? "c-absent" : "c-pending"), text: q.status === "sent" ? `Emailed ${dLabel(ymd(new Date(q.doneAt)))}` : q.status === "declined" ? "Not sent" : "Requested" })))
+    : [h("div", { class:"empty", text:"No payslip requests yet." })]));
+  const hp = $("#psHrPanel"); hp.hidden = !(S.owner || (S.hr && !S.tech)) || !!S.viewAs.role; if (hp.hidden) return;
+  const all = []; for (const [uid, d] of Object.entries(S.payReqs || {})) for (const [qid, q] of Object.entries((d && d.items) || {})) all.push({ uid, qid, q });
+  all.sort((x, y) => (x.q.status === "requested" ? 0 : 1) - (y.q.status === "requested" ? 0 : 1) || y.q.at - x.q.at);
+  $("#psHrList").replaceChildren(...(all.length ? all.slice(0, 40).map(x => payReqRow(x.uid, x.qid, x.q)) : [h("div", { class:"empty", text:"No requests." })]));
+}
+function payReqRow(uid, qid, q){
+  const key = "ps_" + uid + qid, locked = !!(S.pay[uid] && S.pay[uid].slips && S.pay[uid].slips[q.ym]);
+  return h("div", { class:"item" }, h("div", { style:"flex:1;min-width:0" }, h("div", { style:"font-weight:600", text: `${nameOf(uid)} · ${ymLabel(q.ym)}` }),
+      h("div", { class:"meta", text: `Asked ${dLabel(ymd(new Date(q.at)))}${q.note ? " · " + q.note : ""}${q.status === "sent" ? ` · emailed by ${q.byName || "HR"} on ${dLabel(ymd(new Date(q.doneAt)))}` : q.status === "declined" ? ` · not sent: ${q.reply || ""}` : locked ? "" : " · that month's pay run isn't locked yet"}` })),
+    q.status === "requested" ? h("div", { class:"row", style:"gap:6px" }, busyBtn(key, "Send payslip", () => srv({ op:"payslip_send", uid, id: qid }, r => `Payslip emailed to ${r.to}`, key), "good"),
+      h("button", { class:"btn sm", type:"button", onclick: () => { const n = prompt("Why can't it be sent? The employee sees this."); if (n) srv({ op:"payslip_send", uid, id: qid, decline: true, note: n }, "Marked as not sent"); }, text:"Decline…" }))
+    : q.status === "sent" && q.url ? h("a", { class:"btn sm", href: q.url, target:"_blank", rel:"noopener", text:"PDF" }) : null);
+}
+async function askPayslip(){
+  const ym = $("#psMonth").value; if (!ym) { toast("Pick a month."); return; }
+  const r = await srv({ op:"payslip_req", ym, note: $("#psNote").value }, `Asked HR for your ${ymLabel(ym)} payslip. It comes to your email.`); if (r) $("#psNote").value = "";
 }
 
 
@@ -4652,7 +4691,7 @@ function celebrations(){
 }
 function myTodos(){
   const t = [];
-  const m = missedLive(); if (m) t.push({ t:`Regularise your missed punch-out on ${dLabel(m.date)}`, href:"#me", red:true });
+  const m = missedLive(); if (m && S.today <= regDeadline(m.date)) t.unshift({ t:`Regularise your missed punch-out on ${dLabel(m.date)} by ${dLabel(regDeadline(m.date))}, or it stays LOP`, href:"#me", red:true });
   for (const tr of tripsOf(S.uid)) { const st = tripState(S.uid, tr); const nm = tr.exp ? (tr.reason || "expense") : tr.to, hr = tr.exp ? "#claims" : "#travel"; if (st.k === "claim") t.push({ t:`File your claim for ${nm} by ${dLabel(addDays(tr.end || tr.start, P.teClaimDays))}`, href:hr }); if (st.k === "finq") t.push({ t:`Finance has a question on your ${nm} claim: ${tdec(S.uid, tr.tid).fin.note || "see the claim"}`, href:hr, red:true }); }
   if (isOpen(S.pfPeriod) && sheetOf(S.uid) && !(S.pfSelf && S.pfSelf.submittedAt)) t.push({ t:`KRA/KPI self-assessment for ${qLabel(S.pfPeriod)} is open · due ${dLong(cycleOf(S.pfPeriod).due || qRange(S.pfPeriod).to)}`, href:"#perf", red:true });
   if (S.pfOut && !(S.pfSelf && S.pfSelf.ackAt)) t.push({ t:"Your performance review is ready to discuss", href:"#perf" });
@@ -4675,10 +4714,15 @@ function lifeItems(){
   const items = [], now = Date.now();
   const sign = (id, k, label, extra) => ({ cat:"life", id, at: (S.exits[id].handoverNote || {}).at || S.exits[id].at || now, title:`Exit handover · ${label}`, sub:`Last working day ${dLong(S.exits[id].lwd)}`, acts: extra });
   for (const [id, ex] of Object.entries(S.exits)) { if (!ex || ex.stage !== "notice" || id === S.uid) continue; const hv = ex.handover || {};
-    const mine = HANDOVER.filter(([k, , who]) => !(hv[k] && hv[k].ok) && ((who === "manager" && mgrOf(id) === S.uid && ex.handoverNote) || (who === "finance" && S.finance) || (who === "ceo" && canCirculate())));
+    const mine = HANDOVER.filter(([k, , who]) => !(hv[k] && hv[k].ok) && ((who === "manager" && mgrOf(id) === S.uid && ex.handoverNote) || (who === "finance" && S.finance && (k !== "h7" || exitReadyForFinance(ex))) || (who === "ceo" && canCirculate())));
     for (const [k, label] of mine) items.push(sign(id, k, label.split(":")[0].split("(")[0].trim(), [["Sign off", () => { let extra = {}; if (k === "h5" || k === "h4") { const a = prompt(k === "h5" ? "Advances to recover (₹, 0 if none):" : "Value of unreturned assets (₹, 0 if none):", "0"); if (a === null) return; extra = k === "h5" ? { advances: Number(a) || 0 } : { assets: Number(a) || 0 }; } srv({ op:"exit_sign", uid:id, item:k, ...extra }, "Signed off"); }, "good"],
       ["Not done…", () => { const n = prompt("What's missing? The employee sees this."); if (n) srv({ op:"exit_sign", uid:id, item:k, ok:false, note:n }, "Marked as not done"); }, ""]])); }
+  for (const id of teamIds()) { const end = probEndOfP(id); if (id === S.uid || mgrOf(id) !== S.uid || canCirculate() || !end || end > addDays(S.today, 30) || probRecOf(id) || (S.exits[id] && S.exits[id].stage !== "withdrawn")) continue;
+    items.push({ cat:"life", id, at: Date.parse(end), title:`Probation review · ${probStage(end)}`, sub:`Probation ends ${dLong(end)}. Give your recommendation; HR decides.`,
+      acts:[["Recommend confirming", () => recommendProb(id, "confirm"), "good"], ["Recommend extension", () => recommendProb(id, "extend"), ""], ["Recommend not confirming", () => recommendProb(id, "end"), ""]] }); }
   if (!canCirculate()) return items;
+  if (S.owner || (S.hr && !S.tech)) for (const [uid, d] of Object.entries(S.payReqs || {})) for (const [qid, q] of Object.entries((d && d.items) || {})) if (q.status === "requested")
+    items.push({ cat:"life", id: uid, at: q.at, title:`Payslip request · ${ymLabel(q.ym)}`, sub: q.note || "Sends the PDF from the locked pay run to their email.", acts:[["Send payslip", () => srv({ op:"payslip_send", uid, id: qid }, r => `Payslip emailed to ${r.to}`), "good"], ["Open", () => { location.hash = "#payslips"; }, ""]] });
   for (const c of Object.values(S.cands)) {
     if (c.stage === "submitted") items.push({ cat:"life", id: S.uid, at: c.submittedAt || now, title:`Candidate ready: ${c.name}`, sub:`${c.role} · details and documents are in. Issue the Letter of Intent.`, acts:[["Open", () => { location.hash = "#life"; }, "good"]] });
     if (c.stage === "loi_accepted") { const m = S.accList.find(a => a.email.toLowerCase() === String(c.email).toLowerCase());
@@ -4687,7 +4731,7 @@ function lifeItems(){
   const candMails = new Set(Object.values(S.cands).map(c => String(c.email).toLowerCase()));
   for (const a of S.accList.filter(a => a.role === "pending" && !candMails.has(a.email.toLowerCase()) && !(person(a.id).exited)))
     items.push({ cat:"life", id: a.id, at: a.created ? Date.parse(a.created) : now, title:`New sign-up: ${a.name || a.email}`, sub:`${a.email} is waiting for access. If they're current staff, give access, then link them to their pre-filled record in People.`, acts:[["Give access", () => acc && acc.open(), "good"], ["Link in People", () => { location.hash = "#people"; }]] });
-  for (const id of teamIds()) { const end = probEndOfP(id); if (end && end <= addDays(S.today, 30) && !(S.exits[id] && S.exits[id].stage !== "withdrawn")) items.push({ cat:"life", id, at: Date.parse(end), title:`Probation review ${end < S.today ? "overdue" : "due " + dLabel(end)}`, sub:"Confirm, extend once, or end (ATR-HR-01).", acts:[["Open", () => { location.hash = "#life"; }, "good"]] }); }
+  for (const id of teamIds()) { const end = probEndOfP(id); if (end && end <= addDays(S.today, 30) && !(S.exits[id] && S.exits[id].stage !== "withdrawn")) items.push({ cat:"life", id, at: Date.parse(end), title:`Probation review ${end < S.today ? "overdue" : "due " + dLabel(end)}`, sub:`${probRecText(id)}. Confirm, extend once, or end (ATR-HR-01).`, acts:[["Open", () => { location.hash = "#life"; }, "good"]] }); }
   for (const [uid, d] of Object.entries(S.tickets)) for (const [tid, t] of Object.entries((d && d.items) || {})) if (t.status === "open" && uid !== S.uid)
     items.push({ cat:"life", id: uid, at: t.upd || t.at, title:`Help desk: ${t.subject}`, sub:`${t.cat} · ${(t.thread || []).slice(-1)[0] ? (t.thread.slice(-1)[0].text || "").slice(0, 90) : ""}`, acts:[["Answer", () => { location.hash = "#help"; }, "good"]] });
   for (const [uid, d] of Object.entries(S.loanReq)) for (const [lid, r] of Object.entries((d && d.items) || {})) if (r.status === "requested")
@@ -4974,7 +5018,6 @@ $("#quickPunch").addEventListener("click", () => punch());
 function route(){
   const role = effRole();
   const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.tech && !S.viewAs.role ? ["life"] : []), "people","org", ...(prAccess() ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
-  if (!S.payOn && !S.owner) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
   if (S.tech) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
@@ -5037,7 +5080,6 @@ async function init(){
     const lc = latestCycle(); if (lc && !S.pfPicked && lc !== S.pfPeriod) { S.pfPeriod = lc; S.pfDraft = null; subPerf(); }
     renderPerf(); renderHome(); navBadges(); }, () => {});
   db.doc("config/payslips").onSnapshot(s => { const was = S.payOn; S.payOn = !!(s.data() && s.data().enabled); S.payExists = s.exists;
-    if (S.payOn && !was && S.uid && !S.owner) db.doc(`pay/${S.uid}`).get().then(x => { S.myPay = x.data() || null; renderPayslips(); renderHome(); }).catch(() => {});
     if (!S.payOn && !S.owner) S.myPay = null;
     route(); renderPayrun(); renderPayslips(); renderHome(); }, () => {});
   db.doc("config/hrdrive").onSnapshot(s => { S.hrdrive = s.data() || null; renderHrDocs(); }, () => {});
@@ -5058,7 +5100,8 @@ async function init(){
     subPerf();
     db.doc(`finance/${S.uid}`).onSnapshot(s => { S.myFin = s.data() || null; renderTravel(); renderClaims(); renderHome(); }, () => {});
     if (S.owner || (S.hr && !S.tech)) db.collection("pay").onSnapshot(qs => { S.pay = {}; for (const d of qs.docs) S.pay[d.id] = d.data(); S.myPay = S.pay[S.uid] || null; renderAll(); }, () => {});
-    else db.doc(`pay/${S.uid}`).onSnapshot(s => { S.myPay = S.payOn ? (s.data() || null) : null; renderPayslips(); renderHome(); }, () => {});
+    if (S.uid) db.doc(`payreq/${S.uid}`).onSnapshot(s => { S.myPayReq = s.data() || null; renderPayslipsPage(); }, () => {});
+    if (S.owner || (S.hr && !S.tech)) db.collection("payreq").onSnapshot(qs => { S.payReqs = {}; for (const d of qs.docs) S.payReqs[d.id] = d.data(); renderPayslipsPage(); renderInbox(); navBadges(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
     else db.doc(`hrdocs/${S.uid}`).onSnapshot(s => { S.myDocs = s.data() || null; renderMyDocs(); }, () => {});
     if (canCirculate()) db.collection("onboard").onSnapshot(qs => { const was = mustOnboard(); S.onb = {}; for (const d of qs.docs) S.onb[d.id] = d.data(); S.onbLoaded = true; if (was !== mustOnboard() || mustOnboard()) route(); renderHrDocs(); renderPeople(); renderOnboard(); renderInbox(); navBadges(); }, () => {});
@@ -5076,6 +5119,7 @@ async function init(){
   db.doc("config/automation").onSnapshot(s => { S.auto = { autoApprove:true, autoCycles:true, driveNightly:true, ...(s.data() || {}) }; renderDrivePanel(); }, () => {});
   if (S.uid) { db.doc(`life/${S.uid}`).onSnapshot(s => { S.myLife = s.data() || null; renderMyLetters(); navBadges(); }, () => {});
     db.doc(`exit/${S.uid}`).onSnapshot(s => { S.myExit = s.data() || null; renderMyExit(); navBadges(); }, () => {}); }
+  if (S.admin && !S.tech) db.collection("probrec").onSnapshot(qs => { S.probRec = {}; for (const d of qs.docs) S.probRec[d.id] = d.data(); renderLife(); renderInbox(); navBadges(); }, () => {});
   if (S.admin || S.finance) db.collection("exit").onSnapshot(qs => { S.exits = {}; for (const d of qs.docs) S.exits[d.id] = d.data(); renderLife(); renderInbox(); navBadges(); if (!$("#v-payrun").hidden) renderPayrun(); }, () => {});
   if (canCirculate()) { db.collection("cand").onSnapshot(qs => { S.cands = {}; for (const d of qs.docs) S.cands[d.id] = d.data(); renderLife(); renderInbox(); navBadges(); }, () => {});
     db.collection("life").onSnapshot(qs => { S.lifes = {}; for (const d of qs.docs) S.lifes[d.id] = d.data(); renderLife(); }, () => {});
@@ -5151,7 +5195,7 @@ $("#prMonth").value = S.prYM;
 $("#prMonth").addEventListener("change", e => { if (!e.target.value) return; S.prYM = e.target.value; S.prDoc = null; S.prMonths = {}; S.pc = null; subPayrun(); loadPrMonths(); renderPayrun(); });
 $("#prRefresh").addEventListener("click", loadPrMonths);
 $("#prCsv").addEventListener("click", downloadPayCsv);
-$("#prSwitch").addEventListener("click", togglePayslips);
+$("#prSwitch").addEventListener("click", togglePayslips); $("#psAsk").addEventListener("click", askPayslip);
 $("#prDrive").addEventListener("click", () => payrunToDrive(S.prYM));
 $("#pplQ").addEventListener("input", e => { S.pplQ = e.target.value; renderPeople(); });
 $("#lfInvite").addEventListener("click", inviteCandidate);
