@@ -1306,7 +1306,8 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       </div>
       <div><span class="eyebrow">Weekly off</span></div>
       <div class="row" id="pWeek"></div>
-      <label class="chk"><input type="checkbox" id="pAltSat"> Alternate Saturdays off (2nd and 4th)</label>
+      <label class="chk"><input type="checkbox" id="pAltSat"> Alternate Saturdays off (which ones is set for each office below; 5th Saturdays alternate)</label>
+      <label class="f" style="max-width:420px">A 5th Saturday that was a working day<input type="date" id="pSat5"></label>
       <div><span class="eyebrow">Punch-in check</span></div>
       <div class="fgrid">
         <label class="f">Office location (GPS)<select id="pGeo"><option value="off">Don't check</option><option value="record">Record it and flag punches outside the office</option><option value="require">Block office punch-ins outside the office radius</option></select></label>
@@ -1737,7 +1738,7 @@ const posInfo = name => POS.find(p => p.pos === name) || null;
 const ETYPE = { employee:"Full-time employee", trainee:"Trainee", intern:"Intern" };
 
 // ---------- policy: ATR-HR-02 (hours & attendance), ATR-HR-03 (leave & LOP), ATR-HR-04 (WFH) · v3.0, effective 23 Oct 2026 ----------
-const DEF = { policyVersion:3, flexFrom:"09:30", flexTo:"11:00", grace:1, fullHours:8, halfHours:4, weekOff:[0], altSat:true,
+const DEF = { policyVersion:3, flexFrom:"09:30", flexTo:"11:00", grace:1, fullHours:8, halfHours:4, weekOff:[0], altSat:true, sat5Anchor:"2026-10-31",
   lateEvery:3, lateDeduct:0, lateWarn:3,
   quota:{ el:15, cl:12, sl:0, emergency:0, bereavement:3 }, internCL3:3, internCL6:6, provCL:6, probMonths:6, elAfterMonths:12, elCarryMax:45, elNoticeDays:15, elMaxRun:5,
   clMaxRun:2, firstDaysNoLeave:14, noticeHours:0, consecReason:2, certAfter:1,
@@ -1790,14 +1791,28 @@ function offReason(ds, id){
   const hol = (P.holidays||[]).find(x => x.d === ds && (!x.loc || !who || !base || x.loc === base)); if (hol) return hol.n || "Holiday";
   const d = parseD(ds), wd = d.getDay();
   if ((P.weekOff||[]).includes(wd)) return "Weekly off";
-  if (P.altSat && wd === 6) { const n = Math.ceil(d.getDate()/7); if (n === 2 || n === 4) return (n === 2 ? "2nd" : "4th") + " Saturday off"; }
+  if (P.altSat && wd === 6) {
+    const n = Math.ceil(d.getDate()/7), o = (P.offices || []).find(x => x.id === base), rule = (o && o.satOff) || "24";
+    if (n === 5) { if (sat5Off(ds)) return "5th Saturday off (alternate)"; }
+    else if (rule === "all" || rule.includes(String(n))) return ["", "1st", "2nd", "3rd", "4th"][n] + " Saturday off";
+  }
   return null;
+}
+// 5th Saturdays alternate between working and off, counted from a 5th Saturday that was a working day (P.sat5Anchor).
+const SAT5 = new Map();
+const has5Sat = ym => { const [y, m] = ym.split("-").map(Number); return [...Array(Math.max(0, daysIn(ym) - 28))].some((_, i) => new Date(y, m - 1, 29 + i).getDay() === 6); };
+function sat5Off(ds){
+  const a = P.sat5Anchor; if (!a) return false;
+  const key = a + "|" + ds; if (SAT5.has(key)) return SAT5.get(key);
+  let k = 0, lo = ymOf(a), hi = ymOf(ds), back = hi < lo; if (back) [lo, hi] = [hi, lo];
+  for (let ym = shiftYM(lo, 1); ym <= hi; ym = shiftYM(ym, 1)) if (has5Sat(ym)) k++;
+  const off = k % 2 === 1; SAT5.set(key, off); return off;
 }
 function loadPolicy(data){
   const d = clone(data) || {};
   const q = d.quota || {};
   for (const [o, n] of Object.entries(LEG)) if (q[o] != null && q[n] == null) q[n] = q[o];
-  P = { ...clone(DEF), ...d, quota: { ...DEF.quota, ...q } };
+  P = { ...clone(DEF), ...d, quota: { ...DEF.quota, ...q } }; SAT5.clear();
   if (!P.flexTo && d.start) P.flexTo = d.start;
 }
 
@@ -2215,7 +2230,7 @@ function renderRules(){
     ["Late marks: ", `${P.lateWarn} in a month earn a written reminder. No pay is cut for late marks.`],
     ["Short days: ", `leaving before ${P.fullHours} hours without approval is an early exit, and under ${P.halfHours} hours is a half day. Either becomes ½ day of leave, or LOP if you have no leave left. Use a short leave to avoid this.`],
     ["Short leave: ", `${P.shortPerMonth} a month of 1 hour each, after your first 14 days, approved 24h ahead. At most 1 a week; you still work 7 hours that day. Managers, Senior Managers and Department Heads get ${P.shortLeadPerQuarter} extra short leave of ${P.shortLeadMins / 60} hours each quarter.`],
-    ["Working days: ", `${wo ? wo + " off" : "no weekly off"}${P.altSat ? ", plus the 2nd and 4th Saturday" : ""}, and the holidays on the calendar.`],
+    ["Working days: ", `${wo ? wo + " off" : "no weekly off"}${P.altSat ? `, plus alternate Saturdays (${(P.offices || []).map(o => `${o.n.split(" · ")[0]}: ${({ "13":"1st and 3rd", none:"none", all:"all" })[o.satOff] || "2nd and 4th"} off`).join("; ")}; 5th Saturdays alternate between working and off)` : ""}, and the holidays on the calendar.`],
     ...(v4() ? [
     ["Leave (ATR-HR-03 v4.0): ", `${lyJoin() ? "leave year runs from each person's joining date to the day before that date next year" : "leave year is January–December"}. CL: 12 a year, 1 a month, full pay. SL: 14 a year at half pay (interns 1 a month; trainees and probationers 1.16 a month). EL: 15 a year (1.25 a month) after 4 months of service, carry forward up to ${P.elCarryMax}. Bereavement: 3 days, including legal guardians. No CL or EL in the first ${P.firstDaysNoLeave} days; sick and bereavement leave are allowed.`],
     ["Taking leave: ", `CL at most ${V4.clMaxRun} days in a row (1 at a time for interns, trainees and probationers). Sick leave of 2+ days needs a medical certificate. EL: up to ${V4.elMaxRun} days at a time, twice a quarter, ${P.elNoticeDays} days' notice when it's more than ${V4.elNoticeOver} days.`],
@@ -3713,6 +3728,8 @@ function renderOff(){
       h("div", { class:"meta", text: o.lat != null ? `Geofence: ${o.lat.toFixed(5)}, ${o.lng.toFixed(5)} · ${o.r || 200} m radius` : "No location set: punch-ins here can't be checked" })),
     h("button", { class:"btn sm", type:"button", onclick: () => { if (!navigator.geolocation) { toast("This device can't share its location."); return; } toast("Getting your location…");
       navigator.geolocation.getCurrentPosition(pos => { o.lat = pos.coords.latitude; o.lng = pos.coords.longitude; o.r = o.r || 200; policyDirty = true; renderOff(); toast(`Office location set (±${Math.round(pos.coords.accuracy)} m). Save the policy.`); }, () => toast("Couldn't get your location. Allow location access and try again."), { enableHighAccuracy:true, timeout:15000 }); }, text: o.lat != null ? "Reset to where I am" : "Set to where I am" }),
+    h("label", { class:"meta", style:"display:flex;gap:6px;align-items:center" }, "Saturdays off", h("select", { style:"padding:5px 8px", onchange: e => { o.satOff = e.target.value; policyDirty = true; } },
+      ...[["24", "2nd and 4th"], ["13", "1st and 3rd"], ["none", "None (all working)"], ["all", "All Saturdays"]].map(([v, t]) => h("option", { value:v, text:t, selected: (o.satOff || "24") === v })))),
     h("label", { class:"meta", style:"display:flex;gap:6px;align-items:center" }, "Radius (m)", h("input", { type:"number", min:"50", max:"2000", step:"50", value: o.r || 200, style:"width:90px;padding:5px 8px", onchange: e => { o.r = Math.max(50, Number(e.target.value) || 200); policyDirty = true; } })),
     h("button", { class:"btn sm bad", type:"button", onclick: () => { draftOff.splice(i, 1); policyDirty = true; renderOff(); }, text:"Remove" })))
     : [h("div", { class:"empty", text:"No offices yet. Add each office so people can say where they punched in." })]));
@@ -3725,7 +3742,7 @@ const getPath = (o, p) => p.split(".").reduce((a, k) => a && a[k], o);
 function fillPolicy(force){
   if (policyDirty && !force) return;
   for (const [sel, path] of POL_FIELDS) $(sel).value = getPath(P, path);
-  $("#pAltSat").checked = !!P.altSat; $("#pGeo").value = P.geo || "record"; $("#pSelfie").checked = P.selfie !== false; $("#pLiveFrom").value = P.liveFrom || "";
+  $("#pAltSat").checked = !!P.altSat; $("#pSat5").value = P.sat5Anchor || ""; $("#pGeo").value = P.geo || "record"; $("#pSelfie").checked = P.selfie !== false; $("#pLiveFrom").value = P.liveFrom || "";
   $("#pWeek").replaceChildren(...DOW.map((d, i) => h("label", { class:"chk" }, h("input", { type:"checkbox", id:"pw" + i, checked: (P.weekOff||[]).includes(i) }), d)));
   $("#pWfh").replaceChildren(...DOW.map((d, i) => h("label", { class:"chk" }, h("input", { type:"checkbox", id:"pwf" + i, checked: (P.wfhDays||[]).includes(i) }), d)));
   draftHol = clone(P.holidays || []); renderHol();
@@ -3746,7 +3763,7 @@ async function savePolicy(){
   }
   np.weekOff = DOW.map((_, i) => i).filter(i => $("#pw" + i).checked);
   np.wfhDays = DOW.map((_, i) => i).filter(i => $("#pwf" + i).checked);
-  np.altSat = $("#pAltSat").checked; np.geo = $("#pGeo").value; np.selfie = $("#pSelfie").checked; np.liveFrom = $("#pLiveFrom").value || null; np.holidays = draftHol; np.offices = draftOff; np.updatedAt = Date.now();
+  np.altSat = $("#pAltSat").checked; np.sat5Anchor = $("#pSat5").value || null; np.geo = $("#pGeo").value; np.selfie = $("#pSelfie").checked; np.liveFrom = $("#pLiveFrom").value || null; np.holidays = draftHol; np.offices = draftOff; np.updatedAt = Date.now();
   if (np.halfHours > np.fullHours) { $("#pMsg").textContent = "Half-day hours can't be more than full-day hours."; return; }
   try { await db.doc("config/policy").set(np); policyDirty = false; $("#pMsg").textContent = ""; toast("Policy saved"); }
   catch (e) { $("#pMsg").textContent = "Couldn't save. Only admins can change the policy."; }
