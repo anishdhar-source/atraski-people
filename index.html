@@ -3607,7 +3607,7 @@ async function reportCsv(){ if (!S.rb.out) runReport(); const o = S.rb.out, esc 
 async function reportDrive(){ if (!S.owner) { toast("Only the CEO saves to Drive."); return; } if (!S.rb.out) runReport(); const o = S.rb.out; try { await drv.call({ op:"push", path:["Reports"], name: o.name, tabs:[{ name:"Report", rows:[o.cols, ...o.data] }] }); toast("Saved to Drive › Reports"); } catch (e) { toast("Drive: " + (e.message || e)); } }
 // Pre-filled staff (ids e_*) get linked to the account they sign up with; their records, salary and Drive folder move across.
 // ---------- joining codes: each pre-filled person signs up with their code and is linked automatically ----------
-const APP_URL = "https://anishdhar-source.github.io/atraski-people/";
+const APP_URL = "https://people.atraski.com/";
 async function loadJoinCodes(force){
   if (!S.owner || !drv || (S.jcLoading && !force)) return; S.jcLoading = true;
   try { const rows = await drv.rpc("join_codes_list"); S.joinCodes = Object.fromEntries((rows || []).map(r => [r.pre, r])); } catch { S.joinCodes = S.joinCodes || {}; }

@@ -8,7 +8,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
 const need = (c: unknown, m: string, s = 400) => { if (!c) throw new Fail(m, s); };
-const APP_URL = "https://anishdhar-source.github.io/atraski-people/";
+const APP_URL = "https://people.atraski.com/";
 type Doc = Record<string, any>;
 type Block = { t: string; text?: string; rows?: [string, string][] };
 let REQ: Request | null = null, CFG: Record<string, string> | null = null;
