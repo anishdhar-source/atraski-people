@@ -2095,6 +2095,11 @@ function renderRole(){
   if (rr === "admin" && !(va.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) {
     const btn = (k, label) => h("button", { type:"button", "aria-pressed": String((S.viewAs.role || "admin") === k), onclick: () => { S.viewAs = { role: k === "admin" ? null : k, mgr: k === "manager" ? (S.viewAs.mgr || firstMgr()) : null }; route(); renderAll(); }, text: label });
     const kids = [h("span", { text:"View as" }), btn("admin","Admin"), btn("manager","Manager"), btn("employee","Employee")];
+    if (S.viewAs.role === "employee" && S.owner) {
+      const ids = teamIds().filter(id => id !== S.uid);
+      kids.push(h("select", { "aria-label":"Preview someone's view", onchange: e => { if (e.target.value) { window.open(previewLink(e.target.value), "_blank", "noopener"); e.target.value = ""; } } },
+        h("option", { value:"", text:"Me (my own data)" }), ...ids.map(id => h("option", { value:id, text:`See as ${nameOf(id)}` }))));
+    }
     if (S.viewAs.role === "manager") {
       const mgrs = Object.keys(S.team).filter(id => roleOf(id) !== "employee");
       if (S.uid && !mgrs.includes(S.uid)) mgrs.unshift(S.uid);
@@ -2103,7 +2108,7 @@ function renderRole(){
     }
     va.replaceChildren(...kids);
   }
-  if (S.uid) $("#meChip").replaceChildren(h("img", { src: S.me.avatarUrl, alt: "" }), h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.tech ? "Tech Admin" : S.hr ? "HR Admin" : S.hrTeam ? "HR team" : S.finHead ? "Finance Admin" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
+  if (S.uid) $("#meChip").replaceChildren(S.me.avatarUrl ? h("img", { src: S.me.avatarUrl, alt: "" }) : null, h("span", { text: S.me.name || "You" }), h("span", { class:"pill rolepill", text: S.owner ? "CEO" : S.tech ? "Tech Admin" : S.hr ? "HR Admin" : S.hrTeam ? "HR team" : S.finHead ? "Finance Admin" : S.finance && rr === "employee" ? "Finance team" : cap(rr) }));
 }
 async function refreshNames(){
   if (!user) return;
@@ -2249,7 +2254,8 @@ function renderBanners(){
   if (!S.ready) b.push(h("div", { class:"banner", text:"Connecting to the attendance records…" }));
   if (S.ready && !db) b.push(h("div", { class:"banner err", text:"Attendance records aren't available here. Check your internet connection and reload the page." }));
   if (S.ready && db && !S.uid) b.push(h("div", { class:"banner err", text:"Sign in to punch in." }));
-  if (S.readOnly) b.push(h("div", { class:"banner err", text:"You can view this page but not record attendance. Ask HR to give you Employee access." }));
+  if (S.preview) b.push(h("div", { class:"banner", style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--wfh-bg)" }, h("b", { text:`Previewing ${nameOf(S.uid)}'s view` }), h("span", { text:"Read-only: this is exactly what they see, and nothing you click is saved." }), h("a", { class:"btn sm", href: location.href.replace(/[#?].*$/, ""), text:"Exit preview" })));
+  else if (S.readOnly) b.push(h("div", { class:"banner err", text:"You can view this page but not record attendance. Ask HR to give you Employee access." }));
   if (S.stale) b.push(h("div", { class:"banner", text:"Can't reach the records right now. What you see may be out of date." }));
   const m = missedLive();
   if (m) {
@@ -2407,7 +2413,7 @@ async function submitReq(ev){
   $("#rqSubmit").disabled = true;
   const nid = rid();
   try { await enqueue(() => rootRef().update({ requests: { [nid]: r } })); $("#rqReason").value = ""; $("#rqCert").checked = false; toast("Request sent for approval");
-    if (!S.viewAs.role) drive.call({ op: "notify_req", rid: nid, label: reqName(r) }).catch(e => console.warn("notify", e)); }
+    if (!S.viewAs.role && !S.preview) drive.call({ op: "notify_req", rid: nid, label: reqName(r) }).catch(e => console.warn("notify", e)); }
   catch (e) { onWriteErr(e); }
   finally { updateHint(); }
 }
@@ -3772,7 +3778,7 @@ async function savePolicy(){
 // ---------- actions ----------
 const rootRef = () => db.doc(`att/${S.uid}`);
 const monthRef = ds => db.doc(`att/${S.uid}/months/${ymOf(ds)}`);
-function onWriteErr(e){ if (e && e.code === "invalid_argument") { S.readOnly = true; renderAll(); } else toast("Couldn't save. Check your connection and try again."); }
+function onWriteErr(e){ if (e && e.code === "preview") return; if (e && e.code === "invalid_argument") { S.readOnly = true; renderAll(); } else toast("Couldn't save. Check your connection and try again."); }
 async function writeDay(ref, snap, dd, rec){ if (snap.exists) await ref.update({ days: { [dd]: rec } }); else await ref.set({ days: { [dd]: rec } }); }
 // ---------- GPS + selfie ----------
 function distM(a, b){ const R = 6371000, t = x => x * Math.PI / 180, dLa = t(b.lat - a.lat), dLo = t(b.lng - a.lng); const q = Math.sin(dLa / 2) ** 2 + Math.cos(t(a.lat)) * Math.cos(t(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
@@ -4823,7 +4829,7 @@ function earnedSoFar(){
 function earnWidget(){
   const mode = P.earnCounter || "amount";
   if (mode === "off" || S.viewAs.role || !S.uid || !S.rootExists) return null;
-  loadEarn();
+  if (!S.preview) loadEarn();
   const x = earnedSoFar(), sal = mode === "amount" && S.earn && S.earn.mode === "amount" ? S.earn.salary : 0;
   const amt = sal && x.basis ? Math.round(sal / x.basis * x.paid) : 0;
   const ms = [[25, "Quarter way"], [50, "Halfway there"], [75, "Three-quarters"], [100, "Full month earned"]].filter(([p]) => x.pct >= p).pop();
@@ -5121,6 +5127,24 @@ async function loadView(){
   const ym = S.viewYM; S.viewDoc = null; renderMonth();
   try { const s = await db.doc(`att/${S.uid}/months/${ym}`).get(); if (ym === S.viewYM) { S.viewDoc = s.data() || null; renderMonth(); } } catch {}
 }
+// ---------- CEO preview: see the portal exactly as one employee sees it, read-only (?as=<user id>) ----------
+const denyPreview = async () => { toast("Preview only: nothing is saved while you look at someone else's view."); throw Object.assign(new Error("preview"), { code:"preview" }); };
+function previewDb(base){
+  const ro = r => ({ ...r, set: denyPreview, update: denyPreview, delete: denyPreview, collection: sub => roCol(r.collection(sub)) });
+  const roCol = c => ({ ...c, doc: id => ro(c.doc(id)), add: denyPreview });
+  return { doc: p => ro(base.doc(p)), collection: c => roCol(base.collection(c)) };
+}
+function startPreview(){
+  let as = null; try { as = new URLSearchParams(location.search).get("as"); } catch {}
+  if (!as || !S.owner || !S.uid || as === S.uid || !/^[0-9a-f-]{36}$/.test(as)) return;
+  S.preview = { realUid: S.uid };
+  S.uid = as; S.me = { id: as, get name(){ return nameOf(as); }, avatarUrl: "" };
+  S.admin = S.owner = S.finance = S.hr = S.tech = S.hrTeam = S.finHead = S.deptAdmin = false;
+  S.readOnly = true;
+  if (db) db = previewDb(db);
+  drv = { call: denyPreview }; assets = null; acc = null;
+}
+const previewLink = id => location.href.replace(/[#?].*$/, "") + "?as=" + encodeURIComponent(id) + "#home";
 let creating = false;
 async function init(){
   renderLegend(); fillPolicy(true); route(); renderAll();
@@ -5128,6 +5152,7 @@ async function init(){
   if (!C || !C.use) { S.ready = true; renderAll(); return; }
   [db, user, downloads, assets, drv, acc] = await Promise.all([C.use("db"), C.use("user"), C.use("downloads"), C.use("assets"), C.use("drive"), C.use("access")]);
   if (user) { S.me = await user.me(); S.uid = S.me.id; S.admin = await user.canEdit(); S.owner = await user.isOwner(); S.finance = (await user.can("finance")) === true; S.hr = (await user.can("hr")) === true; S.tech = (await user.can("tech")) === true; S.hrTeam = (await user.can("hr_team")) === true; S.finHead = (await user.can("finance_head")) === true; S.deptAdmin = !S.owner && (S.hr || S.finHead); }
+  startPreview();
   S.ready = true;
   if (!db) { renderAll(); return; }
   const loadTimer = setTimeout(() => { S.stale = true; renderBanners(); }, 10000);
