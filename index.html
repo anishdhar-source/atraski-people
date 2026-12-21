@@ -2098,7 +2098,7 @@ function renderRole(){
     if (S.viewAs.role === "employee" && S.owner) {
       const ids = teamIds().filter(id => id !== S.uid);
       kids.push(h("select", { "aria-label":"Preview someone's view", onchange: e => { if (e.target.value) { window.open(previewLink(e.target.value), "_blank", "noopener"); e.target.value = ""; } } },
-        h("option", { value:"", text:"Me (my own data)" }), ...ids.map(id => h("option", { value:id, text:`See as ${nameOf(id)}` }))));
+        h("option", { value:"", text:"Me (my own data)" }), h("option", { value:"demo", text:"Demo employee (sample data)" }), ...ids.map(id => h("option", { value:id, text:`See as ${nameOf(id)}` }))));
     }
     if (S.viewAs.role === "manager") {
       const mgrs = Object.keys(S.team).filter(id => roleOf(id) !== "employee");
@@ -2254,7 +2254,7 @@ function renderBanners(){
   if (!S.ready) b.push(h("div", { class:"banner", text:"Connecting to the attendance records…" }));
   if (S.ready && !db) b.push(h("div", { class:"banner err", text:"Attendance records aren't available here. Check your internet connection and reload the page." }));
   if (S.ready && db && !S.uid) b.push(h("div", { class:"banner err", text:"Sign in to punch in." }));
-  if (S.preview) b.push(h("div", { class:"banner", style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--wfh-bg)" }, h("b", { text:`Previewing ${nameOf(S.uid)}'s view` }), h("span", { text:"Read-only: this is exactly what they see, and nothing you click is saved." }), h("a", { class:"btn sm", href: location.href.replace(/[#?].*$/, ""), text:"Exit preview" })));
+  if (S.preview) b.push(h("div", { class:"banner", style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--wfh-bg)" }, h("b", { text: S.preview.demo ? "Demo employee · sample data" : `Previewing ${nameOf(S.uid)}'s view` }), h("span", { text: S.preview.demo ? "Everything on this person is invented and exists only in this tab. Policy, holidays and announcements are the real ones. Nothing is saved." : "Read-only: this is exactly what they see, and nothing you click is saved." }), h("a", { class:"btn sm", href: location.href.replace(/[#?].*$/, ""), text:"Exit preview" })));
   else if (S.readOnly) b.push(h("div", { class:"banner err", text:"You can view this page but not record attendance. Ask HR to give you Employee access." }));
   if (S.stale) b.push(h("div", { class:"banner", text:"Can't reach the records right now. What you see may be out of date." }));
   const m = missedLive();
@@ -5134,14 +5134,55 @@ function previewDb(base){
   const roCol = c => ({ ...c, doc: id => ro(c.doc(id)), add: denyPreview });
   return { doc: p => ro(base.doc(p)), collection: c => roCol(base.collection(c)) };
 }
+// Demo employee (?as=demo): a sample month built in the browser only. Policy, holidays and announcements are real (read-only);
+// the person, punches, requests, payslip requests and letters are invented and never written anywhere.
+const DEMO_ID = "demo-employee";
+function demoData(mgr){
+  const now = new Date(), today = ymd(now), ym = ymOf(today), at = (ds, hm) => new Date(`${ds}T${hm}:00`).getTime();
+  const join = ymd(new Date(now.getFullYear(), now.getMonth() - 8, 3)), days = {}, list = [];
+  for (let d = 1; d <= daysIn(ym); d++) { const ds = `${ym}-${pad(d)}`; if (ds >= today) break; const wd = parseD(ds).getDay(), n = Math.ceil(d / 7);
+    if (wd === 0 || (wd === 6 && n !== 2 && n !== 4)) continue; list.push(ds); }
+  const leaveDay = list[Math.min(3, list.length - 1)], wfhDay = list[Math.min(6, list.length - 1)], lateDay = list[Math.min(1, list.length - 1)];
+  for (const ds of list) { if (ds === leaveDay && list.length > 4) continue;
+    const late = ds === lateDay, wfh = ds === wfhDay && list.length > 7;
+    days[ds.slice(8)] = { s: [{ i: at(ds, late ? "11:24" : ["10:12", "10:31", "10:47", "10:05"][list.indexOf(ds) % 4]), o: at(ds, late ? "19:40" : ["18:55", "19:12", "19:05", "18:41"][list.indexOf(ds) % 4]), m: wfh ? "wfh" : "office", l: wfh ? "home" : "kol" }] }; }
+  const fut = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 9)), ago = n => Date.now() - n * 864e5;
+  const requests = {
+    rdemo01: { kind:"full", type:"cl", from: leaveDay, to: leaveDay, reason:"Family function", at: ago(20), paid:true, flags:[] },
+    rdemo02: { kind:"wfh", type:"wfh", from: wfhDay, reason:"Internet installation at home", at: ago(15), flags:[] },
+    rdemo03: { kind:"full", type:"cl", from: fut, to: fut, reason:"Cousin's wedding", at: ago(1), paid:true, flags:[] } };
+  const prev = shiftYM(ym, -1), prev2 = shiftYM(ym, -2);
+  return {
+    person: { name:"Demo Employee", role:"employee", base:"kol", join, code:"DEMO-01", pos:"Marketing Executive", dept:"Marketing", company:"Atraski", etype:"employee", confirmed: ymd(new Date(now.getFullYear(), now.getMonth() - 2, 3)), manager: mgr },
+    [`att/${DEMO_ID}`]: { joined: at(join, "10:00"), company:"Atraski", title:"Demo Employee", requests, live: null },
+    [`att/${DEMO_ID}/months/${ym}`]: { days },
+    [`decisions/${DEMO_ID}`]: { rdemo01: { s:"approved", by: mgr, at: ago(19) }, rdemo02: { s:"approved", by: mgr, at: ago(14) } },
+    [`payreq/${DEMO_ID}`]: { items: { qdemo1: { ym: prev2, note:"For a bank loan", at: ago(30), status:"sent", doneAt: ago(29), byName:"HR Admin" }, qdemo2: { ym: prev, note:"", at: ago(2), status:"requested" } } },
+    [`onboard/${DEMO_ID}`]: { status:"verified", submittedAt: ago(240), f: { fullName:"Demo Employee", email:"demo@example.com", mobile:"9800000000", curCity:"Kolkata" } },
+    [`hrdocs/${DEMO_ID}`]: { items: { appointment: { status:"verified", at: ago(238), file:"Appointment Letter (signed)" }, pan: { status:"verified", at: ago(239), file:"PAN card" }, aadhaar: { status:"received", at: ago(239), file:"Aadhaar card" }, photo: { status:"received", at: ago(239), file:"Passport photo" } } },
+    [`life/${DEMO_ID}`]: { letters: [{ kind:"APT", title:"Appointment Letter", ref:"APT/DEMO/001", issuedAt: ago(238), needsAccept:true, acceptedAt: ago(237), signName:"Demo Employee", blocks:[{ t:"title", text:"APPOINTMENT LETTER" }, { t:"p", text:"Sample letter for the demo view." }] }] } };
+}
+function demoDb(base){
+  const ro = previewDb(base), D = demoData(S.preview.realUid);
+  const snapOf = (path, data) => ({ id: path.split("/").pop(), exists: !!data, data: () => data || undefined, metadata: { fromCache: false, hasPendingWrites: false } });
+  const qsnap = rows => ({ docs: rows, size: rows.length, empty: !rows.length, docChanges: () => [], metadata: { fromCache: false, hasPendingWrites: false } });
+  const fakeCol = c => ({ path:c, doc: i => fakeDoc(c + "/" + i), add: denyPreview, get: async () => qsnap([]), onSnapshot(next){ Promise.resolve().then(() => next(qsnap([]))); return () => {}; }, where(){ return this; }, orderBy(){ return this; }, limit(){ return this; } });
+  const fakeDoc = p => ({ id: p.split("/").pop(), path: p, get: async () => snapOf(p, D[p] || null), set: denyPreview, update: denyPreview, delete: denyPreview, acquire: async () => ({ acquired:true }),
+    onSnapshot(next){ Promise.resolve().then(() => next(snapOf(p, D[p] || null))); return () => {}; }, collection: sub => fakeCol(p + "/" + sub) });
+  const aug = s => { const d = s.data() || {}; return snapOf("config/roles", { ...d, users: { ...(d.users || {}), [DEMO_ID]: D.person } }); };
+  return {
+    doc: p => { if (p.includes(DEMO_ID)) return fakeDoc(p); const r = ro.doc(p); if (p !== "config/roles") return r; return { ...r, get: async () => aug(await r.get()), onSnapshot: (next, err) => r.onSnapshot(s => next(aug(s)), err) }; },
+    collection: c => c.includes(DEMO_ID) ? fakeCol(c) : ro.collection(c) };
+}
 function startPreview(){
   let as = null; try { as = new URLSearchParams(location.search).get("as"); } catch {}
-  if (!as || !S.owner || !S.uid || as === S.uid || !/^[0-9a-f-]{36}$/.test(as)) return;
-  S.preview = { realUid: S.uid };
+  if (as === "demo" && S.owner && S.uid) { S.preview = { realUid: S.uid, demo:true }; as = DEMO_ID; }
+  else if (!as || !S.owner || !S.uid || as === S.uid || !/^[0-9a-f-]{36}$/.test(as)) return;
+  else S.preview = { realUid: S.uid };
   S.uid = as; S.me = { id: as, get name(){ return nameOf(as); }, avatarUrl: "" };
   S.admin = S.owner = S.finance = S.hr = S.tech = S.hrTeam = S.finHead = S.deptAdmin = false;
   S.readOnly = true;
-  if (db) db = previewDb(db);
+  if (db) db = S.preview.demo ? demoDb(db) : previewDb(db);
   drv = { call: denyPreview }; assets = null; acc = null;
 }
 const previewLink = id => location.href.replace(/[#?].*$/, "") + "?as=" + encodeURIComponent(id) + "#home";
