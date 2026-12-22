@@ -1291,7 +1291,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="lrow"><input id="drvUrl" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:240px"><button class="btn sm primary" id="drvSave" type="button">Save link</button><button class="btn sm" id="drvTest" type="button">Test connection</button><button class="btn sm" id="drvSync" type="button">Back up now</button><a class="btn sm" id="drvOpen" target="_blank" rel="noopener">Open Drive folder</a></div>
       <div class="muted" id="drvLog" style="font-size:12.5px"></div>
       <div><span class="eyebrow">Runs by itself, no HR person needed</span></div>
-      <label class="chk"><input type="checkbox" id="autoApprove"> Approve leave, WFH, short leave and optional holidays that follow the policy (no flags) if the manager hasn't acted within 24 hours. Anything flagged, LWP and regularisations stay with the manager and you.</label>
+      <label class="chk"><input type="checkbox" id="autoApprove"> Approve leave, WFH, short leave and optional holidays that follow the policy (no flags) if neither you nor HR has acted within 24 hours. Anything flagged, LWP and regularisations stay with the manager and you.</label>
       <label class="chk"><input type="checkbox" id="autoCycles"> Open the KRA/KPI review cycle on the 1st and the 16th of every month.</label>
       <label class="chk"><input type="checkbox" id="driveNightly"> Back up everything to Drive every night at 2 AM.</label>
     </div>
@@ -1880,9 +1880,7 @@ function reqName(r){
   return (r.kind === "half" ? "Half-day " : "") + ltName(lt(r), r.from) + (r.sw && r.sw.length ? ` + ${plural(r.sw.length, "sandwiched day")}` : "");
 }
 function stageText(r){
-  if (!needsHR(r) || r.status !== "pending" || !r.dec) return needsHR(r) && r.status === "pending" ? "Needs manager and HR approval" : "";
-  const m = r.dec.m && r.dec.m.s === "approved", hr = r.dec.h && r.dec.h.s === "approved";
-  return m ? "Manager approved · waiting for HR" : hr ? "HR approved · waiting for manager" : "Needs manager and HR approval";
+  return r.status === "pending" ? "Needs approval from the CEO or HR Admin" : "";
 }
 
 // ---------- entitlement & balances ----------
@@ -2263,7 +2261,7 @@ function renderBanners(){
     const late = S.today > regDeadline(m.date);
     b.push(h("div", { class:"banner" + (late ? " err" : "") }, h("span", null, "You didn't punch out on ", h("b", { text: dLabel(m.date) }), late
         ? ` (in since ${tLabel(m.since)}). The deadline to regularise it was ${dLong(regDeadline(m.date))}, so the day stays LOP. Enter when you stopped to close the day.`
-        : ` (in since ${tLabel(m.since)}). When did you stop? Request regularisation by ${dLong(regDeadline(m.date))}. Until your manager approves it, the day counts as LOP; after the deadline it stays LOP.`),
+        : ` (in since ${tLabel(m.since)}). When did you stop? Request regularisation by ${dLong(regDeadline(m.date))}. Until the CEO or HR approves it, the day counts as LOP; after the deadline it stays LOP.`),
       inp, h("button", { class:"btn primary sm", type:"button", onclick: () => fixMissed(m, inp.value, late), text: late ? "Close the day" : "Request regularisation" })));
   }
   const host = $("#banners");
@@ -2333,7 +2331,7 @@ function assess(){
     if (from < S.today) flags.push({ t:"Applied after the day: apply on greytHR within 2 working days of returning", red: false });
     if (len > P.consecReason) flags.push({ t:`More than ${P.consecReason} days in a row: reason needed` });
     if (t === "sl" && len > P.certAfter) flags.push({ t:"Medical certificate needed (2 or more sick days)" });
-    if (pt === "cl" && !sw.length && (offReason(addDays(from, -1)) || offReason(addDays(r.to, 1)))) flags.push({ t:"Next to a weekly off or holiday: needs the manager's approval (ATR-HR-03 §4)", red:true });
+    if (pt === "cl" && !sw.length && (offReason(addDays(from, -1)) || offReason(addDays(r.to, 1)))) flags.push({ t:"Next to a weekly off or holiday: needs CEO or HR approval (ATR-HR-03 §4)", red:true });
     if (needsHR(r) || out.notice) flags.push({ t: out.notice ? "Manager and CEO both approve" : "Manager and HR both approve" });
     out.info = `${plural(len, "day")} of leave${inner + sw.length ? `, including ${plural(inner + sw.length, "sandwiched off day")}` : ""}. ${mgr} approves it.`;
   } else if (k === "short") {
@@ -2428,12 +2426,10 @@ function todayStatus(id){
   if (offReason(today)) return "off";
   return "notin";
 }
-function canAct(id, r){
-  const role = effRole(), isMgr = mgrOf(id) === mgrId() || !mgrOf(id), isHR = role === "admin";
-  if (!needsHR(r)) return role === "admin" || mgrOf(id) === mgrId();
-  const d = r.dec || {};
-  return (isMgr && !(d.m && d.m.s === "approved")) || (isHR && !(d.h && d.h.s === "approved"));
-}
+// Every approval (leave, WFH, short leave, optional holiday, regularisation, trips and claims) rests with the CEO or HR Admin.
+// Managers see their team's requests but don't decide them. One decision from either approver is final.
+const isApprover = () => !!(S.owner || S.hr || S.hrTeam) && !S.readOnly && !S.preview && !S.viewAs.role;
+function canAct(id, r){ return isApprover() && id !== S.uid; }
 function renderTeam(){
   const role = effRole();
   if (role === "employee") return;
@@ -2482,12 +2478,12 @@ function renderTeam(){
   pend.sort((a,b) => (a.r.at||0) - (b.r.at||0));
   $("#pendCount").textContent = `${pend.length} pending approval${pend.length === 1 ? "" : "s"}`;
   $("#pending").replaceChildren(...(pend.length ? pend.map(({ id, r }) => {
-    const act = canAct(id, r), stage = needsHR(r) ? (role === "admin" ? " (HR)" : " (manager)") : "";
+    const act = canAct(id, r), stage = "";
     return h("div", { class:"item" },
       h("div", { class:"who" }, avatar(id), h("div", { style:"min-width:0" }, h("div", { style:"font-weight:600" }, nameOf(id), " · ", reqName(r)),
         h("div", { class:"meta", text: reqWhen(r) + (r.reason ? " · " + r.reason : "") }), stageText(r) ? h("div", { class:"meta", text: stageText(r) }) : null, flagsEl(r.flags))),
       h("div", { class:"row" }, Date.now() - (r.at||0) > 864e5 ? h("span", { class:"pill c-absent", text:"Over 24h" }) : h("span", { class:"meta", text: "sent " + tLabel(r.at||Date.now()) }),
-        act ? h("button", { class:"btn sm good", type:"button", onclick: () => decide(id, r, "approved"), text:"Approve" + stage }) : h("span", { class:"meta", text:"Waiting on the other approver" }),
+        act ? h("button", { class:"btn sm good", type:"button", onclick: () => decide(id, r, "approved"), text:"Approve" + stage }) : h("span", { class:"meta", text:"Waiting for CEO or HR Admin" }),
         act ? h("button", { class:"btn sm bad", type:"button", onclick: () => decide(id, r, "rejected"), text:"Reject" }) : null));
   }) : [h("div", { class:"empty", text:"No requests waiting. Leave, WFH, short leave, optional holiday and regularisation requests appear here. Clear each within 24 hours." })]));
   renderReport();
@@ -3873,17 +3869,9 @@ function fixMissed(lv, hhmm, late){
 }
 function withdraw(id){ enqueue(() => rootRef().update({ requests: { [id]: { withdrawn: true } } })).then(() => toast("Request withdrawn")).catch(onWriteErr); }
 async function decide(uid, r, s){
+  if (!isApprover()) { toast("Only the CEO or HR Admin can approve."); return; }
   const ref = db.doc(`decisions/${uid}`), now = { s, at: Date.now(), by: S.uid };
-  let entry = now;
-  if (needsHR(r)) {
-    entry = { ...clone((S.teamDec[uid] || {})[r.id] || {}) };
-    if (mgrOf(uid) === mgrId() || !mgrOf(uid)) entry.m = now;
-    if (effRole() === "admin") entry.h = now;
-    if (s === "rejected") entry.s = "rejected";
-    else if (entry.m && entry.m.s === "approved" && entry.h && entry.h.s === "approved") entry.s = "approved";
-    else delete entry.s;
-    entry.at = now.at;
-  }
+  const entry = needsHR(r) ? { ...now, m: now, h: now } : now;
   try { await enqueue(() => S.teamDec[uid] ? ref.update({ [r.id]: entry }) : ref.set({ [r.id]: entry })); toast(s === "rejected" ? "Rejected" : entry.s === "approved" ? "Approved" : "Approved. Waiting for the other approver."); }
   catch (e) { toast("Couldn't save the decision. Only managers and admins can approve."); }
 }
@@ -3919,7 +3907,7 @@ function tripState(id, t){
   if (t.exp && (!t.claim || !t.claim.at)) return { k:"claim", label:"Draft · add bills and submit", pill:"c-pending" };
   if (!t.claim || !t.claim.at) return { k:"claim", label:`Approved · claim by ${dLabel(addDays(t.end || t.start, P.teClaimDays))}`, pill:"c-approved" };
   if (s(d.mgr) === "rejected") return { k:"mgrrej", label:"Claim rejected", pill:"c-rejected" };
-  if (s(d.mgr) !== "approved") return { k:"mgr", label:"Claim with manager", pill:"c-pending" };
+  if (s(d.mgr) !== "approved") return { k:"mgr", label:"Claim waiting for CEO or HR", pill:"c-pending" };
   if (s(d.fin) === "rejected") return { k:"finrej", label:"Rejected by finance" + (d.fin.note ? ": " + d.fin.note : ""), pill:"c-rejected" };
   if (s(d.fin) === "query" && !(t.claim.at > d.fin.at)) return { k:"finq", label:"Finance query" + (d.fin.note ? ": " + d.fin.note : ""), pill:"c-absent" };
   if (s(d.fin) !== "approved") return { k:"fin", label:"With finance", pill:"c-pending" };
@@ -4039,7 +4027,7 @@ function tripCard(id, t, mode){
     if (st.k === "pre" || (t.exp && !(t.claim && t.claim.at))) acts.push(h("button", { class:"btn sm", type:"button", onclick: () => withdrawTrip(t), text: t.exp ? "Delete draft" : "Withdraw" }));
     if (st.k === "claim" || st.k === "mgr" || st.k === "mgrrej" || st.k === "finq") acts.push(h("button", { class:"btn sm" + (st.k === "claim" ? " primary" : ""), type:"button", onclick: () => { S.openClaim = S.openClaim === t.tid ? null : t.tid; t.exp ? renderClaims() : renderTravel(); }, text: S.openClaim === t.tid ? "Close" : (t.claim && t.claim.at ? "Edit claim" : "Add expenses") }));
   } else {
-    const isMgr = canSeeTeam() && (mgrOf(id) === mgrId() || !mgrOf(id) || effRole() === "admin");
+    const isMgr = isApprover() && id !== S.uid;
     const btns = (stage, label) => [h("button", { class:"btn sm good", type:"button", onclick: () => decideTrip(id, t, stage, "approved"), text: label }), h("button", { class:"btn sm bad", type:"button", onclick: () => decideTrip(id, t, stage, "rejected"), text:"Reject" })];
     if (st.k === "pre" && isMgr) acts.push(...btns("pre", "Approve trip"));
     if (st.k === "mgr" && isMgr) acts.push(...btns("mgr", `Approve claim ${inr(total)}`));
@@ -4801,9 +4789,9 @@ function inboxItems(){
   for (const id of scopeIds()) {
     for (const r of reqList(S.team[id], S.teamDec[id])) if (r.status === "pending" && canAct(id, r))
       items.push({ cat:"leave", id, at: r.at || 0, title: reqName(r), sub: reqWhen(r) + (r.reason ? " · " + r.reason : ""), note: stageText(r), flags: r.flags,
-        acts: [["Approve" + (needsHR(r) ? (role === "admin" ? " (HR)" : " (manager)") : ""), () => decide(id, r, "approved"), "good"], ["Reject", () => decide(id, r, "rejected"), "bad"]] });
+        acts: [["Approve", () => decide(id, r, "approved"), "good"], ["Reject", () => decide(id, r, "rejected"), "bad"]] });
     for (const t of tripsOf(id)) {
-      const st = tripState(id, t), isMgr = mgrOf(id) === mgrId() || !mgrOf(id) || role === "admin", tot = claimTotal(t);
+      const st = tripState(id, t), isMgr = isApprover() && id !== S.uid, tot = claimTotal(t);
       const base = { cat:"travel", id, at: t.claim && t.claim.at || t.at || 0, sub: `${t.exp ? (EXCAT[t.cat] || "Expense") + " · " + (t.reason || "") : t.from + " → " + t.to} · ${dLabel(t.start)}${t.exp ? "" : " · " + (TCAT[t.cat] || "")}${t.client ? " · " + t.client : ""}`, flags: (t.claim && t.claim.flags || t.flags || []).map(x => ({ t:x, red:true })) };
       if (st.k === "pre" && isMgr) items.push({ ...base, title:`Trip pre-approval · est. ${inr(t.est)}`, acts:[["Approve trip", () => decideTrip(id, t, "pre", "approved"), "good"], ["Reject", () => decideTrip(id, t, "pre", "rejected"), "bad"]] });
       if (st.k === "mgr" && isMgr) items.push({ ...base, title:`Expense claim · ${inr(tot)}`, acts:[["Approve claim", () => decideTrip(id, t, "mgr", "approved"), "good"], ["Reject", () => decideTrip(id, t, "mgr", "rejected"), "bad"]], link: t.exp ? "#claims" : "#travel" });
