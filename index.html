@@ -2744,9 +2744,21 @@ function renderOnboard(){
   };
   $("#obForm").replaceChildren(...OB_SECTIONS.map(([title, fields]) => h("div", { class:"obsec" }, h("h3", { text: title }), h("div", { class:"obgrid" }, ...fields.filter(x => !obSkip(x[0], f)).map(field)))));
   $("#obForm").onfocusin = () => { S.obForm = true; };
-  $("#obActs").replaceChildren(...(locked ? [] : [h("button", { class:"btn", type:"button", onclick: () => saveOnboard(false), text:"Save draft" }), h("button", { class:"btn primary", type:"button", onclick: () => saveOnboard(true), text:"Submit" })]));
+  // keep what's typed even if the page refreshes, and save it as a draft a few seconds after typing stops
+  if (!locked) $("#obForm").oninput = $("#obForm").onchange = () => { S.obDraft = obRead(); clearTimeout(S.obT); S.obT = setTimeout(autosaveOnb, 2500); };
+  $("#obActs").replaceChildren(...(locked ? [] : [h("button", { class:"btn", type:"button", onclick: () => saveOnboard(false), text:"Save draft" }), h("button", { class:"btn primary", type:"button", onclick: () => saveOnboard(true), text:"Submit" }), h("span", { class:"meta", id:"obSaved", style:"align-self:center" })]));
+}
+async function autosaveOnb(){
+  if (!db || !S.uid || S.preview || S.readOnly || !S.obDraft) return;
+  const d = myOnb(); if (d && ["submitted", "verified"].includes(d.status)) return;
+  const f = S.obDraft, body = { status: (d && d.status === "returned") ? "returned" : "draft", f, savedAt: Date.now() };
+  try { await enqueue(() => d ? db.doc(`onboard/${S.uid}`).update(body) : db.doc(`onboard/${S.uid}`).set(body));
+    if (canCirculate()) S.onb[S.uid] = { ...(d || {}), ...body }; else S.myOnb = { ...(d || {}), ...body };
+    const st = $("#obSaved"); if (st) st.textContent = "Draft saved automatically " + new Date().toLocaleTimeString("en-IN", { hour:"2-digit", minute:"2-digit" }); }
+  catch {}
 }
 async function saveOnboard(submit){
+  clearTimeout(S.obT);
   const f = obRead(), err = obCheck(f); S.obForm = false;
   if (submit && !S.owner && !S.deptAdmin) { const miss = obMissingDocs();
     if (miss.length) { S.obDraft = f; toast(`Upload your documents first: ${miss.map(k => (HRDOCS.find(x => x[0] === k) || [k, k])[1]).join(", ")}.`); const pnl = $("#myDocsPanel"); if (pnl) pnl.scrollIntoView({ behavior:"smooth", block:"start" }); return; } }
