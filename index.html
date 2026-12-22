@@ -785,10 +785,6 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <ul class="rules" id="rulesList"></ul>
       </div>
     </div>
-    <div class="panel stack" id="myDocsPanel">
-      <div class="row between"><div><span class="eyebrow">Only you, HR and the CEO can see this</span><h2>My documents</h2></div><a class="btn sm" id="myDocsFolder" target="_blank" rel="noopener" hidden>Open my folder</a></div>
-      <div class="list" id="myDocs"></div>
-    </div>
   </section>
 
   <!-- TEAM -->
@@ -858,7 +854,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     </div>
   </section>
 
-  <div class="banner" id="onbGate" hidden style="margin-bottom:16px;border-left:4px solid var(--brass, #b08a4a)"><div><strong>Welcome to Atraski People.</strong> Before you start, please fill in your onboarding details and submit them. Punch-in, leave and the rest of the portal open as soon as you submit. HR will then check and verify them.</div></div>
+  <div class="banner" id="onbGate" hidden style="margin-bottom:16px;border-left:4px solid var(--brass, #b08a4a)"><div><strong>Welcome to Atraski People.</strong> Before you start, fill in your onboarding details and upload your documents (Aadhaar, PAN, a passport photo, your highest education certificate and an address proof), then submit. Punch-in, leave and the rest of the portal open as soon as you submit. HR will then check and verify them.</div></div>
 
   <!-- HOME -->
   <section id="v-home" class="stack" hidden>
@@ -882,6 +878,10 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div id="obNote"></div>
       <form class="obform" id="obForm" novalidate></form>
       <div class="row" id="obActs"></div>
+    </div>
+    <div class="panel stack" id="myDocsPanel">
+      <div class="row between"><div><span class="eyebrow">Only you, HR and the CEO can see this</span><h2>My documents</h2></div><a class="btn sm" id="myDocsFolder" target="_blank" rel="noopener" hidden>Open my folder</a></div>
+      <div class="list" id="myDocs"></div>
     </div>
     <div class="panel stack" id="myLettersPanel" hidden>
       <div><span class="eyebrow">Issued to you · signed copies go to your email</span><h2>My letters</h2></div>
@@ -2618,6 +2618,9 @@ function renderPeople(){
   }) : [h("tr", null, h("td", { colspan:"15", class:"muted", text:"People appear here after they open the punch clock for the first time." }))]));
 }
 // ---------- onboarding documents (hrdocs/<uid>: { folder, items:{ key:{ url, status, at, by } } }) ----------
+// Documents every employee uploads before submitting onboarding (the portal opens only after that)
+const OB_REQ_DOCS = ["aadhaar", "pan", "photo", "education", "address"];
+const obMissingDocs = () => { const it = ((docsOf(S.uid) || {}).items) || {}; return OB_REQ_DOCS.filter(k => !(it[k] && ["received", "verified"].includes(it[k].status))); };
 const HRDOCS = [["offer","Offer letter"],["appointment","Appointment letter"],["nda","Signed NDA / confidentiality"],["aadhaar","Aadhaar card"],["pan","PAN card"],["bank","Bank proof / cancelled cheque"],
   ["photo","Passport-size photo"],["education","Educational certificates"],["experience","Previous employment / relieving letter"],["address","Address proof"],["emergency","Emergency contact form"],["policy","Policy acknowledgement"]];
 const DOCST = { pending:["Pending","c-pending"], received:["Received","c-wfh"], verified:["Verified","c-approved"] };
@@ -2663,9 +2666,11 @@ function renderMyDocs(){
   const d = docsOf(S.uid), it = (d && d.items) || {}, f = $("#myDocsFolder");
   f.hidden = !(d && driveOk(d.folder) && canCirculate()); if (!f.hidden) f.href = d.folder;   // the Drive folder opens only for the CEO and HR
   const pr = docProgress(d);
+  const miss = obMissingDocs();
   host.replaceChildren(h("div", { class:"meta", text:`${pr.got} of ${pr.total} received${pr.ver ? ` · ${pr.ver} verified` : ""}. Upload what's missing here. It's saved in the company's private Google Drive, which only HR and the CEO can open.` }),
+    miss.length && mustOnboard() ? h("div", { class:"flag red", text:`Required before you can submit: ${miss.map(k => (HRDOCS.find(x => x[0] === k) || [k, k])[1]).join(", ")}.` }) : null,
     ...HRDOCS.map(([k, label]) => { const x = it[k] || {}, st = DOCST[x.status || "pending"] || DOCST.pending;
-      return h("div", { class:"item" }, h("div", { style:"font-weight:600;flex:1;min-width:0", text: label }),
+      return h("div", { class:"item" }, h("div", { style:"font-weight:600;flex:1;min-width:0", text: label + (OB_REQ_DOCS.includes(k) ? " · required" : "") }),
         (!x.status || x.status === "pending") && ["aadhaar","pan","bank","photo","education","experience","address"].includes(k) ? busyBtn("up_" + k, "Upload", () => pickAndUpload(f => srv({ op:"upload", key:k, mime:f.mime, data:f.data }, "Uploaded to your folder", "up_" + k))) : null,
         h("span", { class:"pill " + st[1], text: st[0] })); }));
 }
@@ -2743,6 +2748,8 @@ function renderOnboard(){
 }
 async function saveOnboard(submit){
   const f = obRead(), err = obCheck(f); S.obForm = false;
+  if (submit && !S.owner && !S.deptAdmin) { const miss = obMissingDocs();
+    if (miss.length) { S.obDraft = f; toast(`Upload your documents first: ${miss.map(k => (HRDOCS.find(x => x[0] === k) || [k, k])[1]).join(", ")}.`); const pnl = $("#myDocsPanel"); if (pnl) pnl.scrollIntoView({ behavior:"smooth", block:"start" }); return; } }
   if (submit && Object.keys(err).length) { S.obErr = err; S.obDraft = f; renderOnboard(); toast(`${Object.keys(err).length} field${Object.keys(err).length === 1 ? "" : "s"} need${Object.keys(err).length === 1 ? "s" : ""} attention.`); const first = document.querySelector('#obForm [aria-invalid="true"]'); if (first) first.focus(); return; }
   S.obErr = submit ? null : Object.fromEntries(Object.entries(err).filter(([k]) => !/Required/.test(err[k])));
   const d = myOnb(), ref = db.doc(`onboard/${S.uid}`), body = { status: submit ? "submitted" : "draft", f, savedAt: Date.now(), ...(submit ? { submittedAt: Date.now() } : {}) };
