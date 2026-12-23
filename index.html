@@ -689,7 +689,8 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <a href="#assets" data-route="assets" data-icon="banknote" hidden>Assets</a>
         <a href="#reports" data-route="reports" data-icon="book" hidden>Reports</a>
         <a href="#org" data-route="org" data-icon="org" hidden>Structure</a>
-        <a href="#policy" data-route="policy" data-icon="sliders" hidden>Policy settings</a></div>
+        <a href="#policy" data-route="policy" data-icon="sliders" hidden>Policy settings</a>
+        <a href="admin/" id="adminConsole" data-icon="sliders" hidden style="font-weight:700">HR Admin console ↗</a></div>
     </nav>
     <div class="side-foot top"><div class="me-chip" id="meChip"></div></div>
   </aside>
@@ -5153,6 +5154,7 @@ function route(){
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
   for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  { const ac = $("#adminConsole"); if (ac) ac.hidden = !((S.owner || (S.hr && !S.tech)) && !S.viewAs.role && !mustOnboard()); }
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
@@ -5266,6 +5268,8 @@ async function init(){
     route(); renderPayrun(); renderPayslips(); renderHome(); }, () => {});
   db.doc("config/hrdrive").onSnapshot(s => { S.hrdrive = s.data() || null; renderHrDocs(); }, () => {});
   db.doc("config/kra").onSnapshot(s => { S.kra = (s.data() && s.data().sheets) || {}; renderPerf(); }, () => {});
+  db.doc("config/positions").onSnapshot(s => { const l = s.data() && s.data().list; if (!Array.isArray(l) || !l.length) return; const live = l.filter(x => x && x.pos && x.status !== "closed").map(x => ({ dept: x.dept, pos: x.pos, band: x.band, etype: x.etype, hc: String(x.hc ?? 1), reports: x.reports, prob: Number(x.prob) || 0 }));
+    POS.splice(0, POS.length, ...live); DEPTS.splice(0, DEPTS.length, ...new Set(live.map(p => p.dept))); const dl = $("#lfPosList"); if (dl) dl.replaceChildren(); renderAll(); }, () => {});
   db.doc("config/roles").onSnapshot(s => { S.ppl = (s.data() && s.data().users) || {}; S.pplExists = s.exists; route(); refreshNames(); renderAll(); }, () => {});
   if (S.uid) {
     db.doc(`att/${S.uid}`).onSnapshot(async s => {

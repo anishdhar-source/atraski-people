@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atraski People · HR Admin</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2315171D'/%3E%3Ctext x='32' y='42' font-size='24' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23C9A66B'%3EHR%3C/text%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#F4F5F8;--surface:#fff;--ink:#15171D;--muted:#5C6479;--line:#E2E5EC;--brass:#B08A4A;--brass2:#C9A66B;--ok:#1F7A4D;--warn:#A15C07;--bad:#B42318;--soft:#F7F1E6;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+[hidden]{display:none!important}a{color:var(--brass)}
+header{background:#15171D;color:#C9CBD2;display:flex;align-items:center;gap:18px;padding:12px 24px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(145deg,#D8BC86,#A8834B);color:#15171D;display:grid;place-items:center;font-weight:800}
+header b{color:#fff;font-size:15px}header nav{display:flex;gap:4px;flex-wrap:wrap}
+header nav button{background:none;border:0;color:#C9CBD2;padding:8px 12px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+header nav button[aria-pressed=true]{background:#2A2D36;color:#fff}
+header .sp{flex:1}header .who{font-size:12px}header a{color:#C9A66B;font-size:12px}
+main{max-width:1180px;margin:0 auto;padding:24px;display:grid;gap:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:14px}
+h1{margin:0;font-size:22px}h2{margin:0;font-size:17px}.muted{color:var(--muted);font-size:13px}.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass);font-weight:700}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}.stat b{display:block;font-size:24px}.stat span{color:var(--muted);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;border-bottom:1px solid var(--line);padding:8px 6px;white-space:nowrap}
+td{border-bottom:1px solid #EEF0F4;padding:7px 6px;vertical-align:middle}tr:hover td{background:#FAFAFC}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;background:#fff;color:var(--ink);min-width:0}
+td input,td select{width:100%}textarea{width:100%;min-height:70px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer;color:var(--ink);white-space:nowrap}
+.btn.primary{background:#15171D;color:#fff;border-color:#15171D}.btn.sm{padding:4px 9px;font-size:12px}.btn.bad{color:var(--bad)}.btn:disabled{opacity:.5;cursor:wait}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:600;background:#EEF0F4;color:var(--muted)}
+.pill.ok{background:#E3F4EA;color:var(--ok)}.pill.warn{background:#FDF0DC;color:var(--warn)}.pill.bad{background:#FDE7E5;color:var(--bad)}.pill.brass{background:var(--soft);color:var(--brass)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}label.f{display:grid;gap:4px;font-size:12px;color:var(--muted);font-weight:600}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#15171D;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw}
+#gate{min-height:100vh;display:grid;place-items:center;padding:24px}#gate .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:32px;width:100%;max-width:400px;display:grid;gap:12px}
+/* organogram */
+.org{overflow:auto;padding:10px 0}.org>.tree{width:max-content;margin:0 auto;min-width:100%}
+.postbl{min-width:1480px}.postbl td:nth-child(1) input{min-width:230px}.postbl td:nth-child(2) input{min-width:160px}.postbl select{min-width:105px}.postbl td:nth-child(6) select{min-width:200px}.postbl td:nth-child(10){min-width:150px}.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{display:flex;justify-content:center;padding-top:18px;position:relative}
+.tree li{display:flex;flex-direction:column;align-items:center;position:relative;padding:18px 6px 0}
+.tree li::before,.tree li::after{content:"";position:absolute;top:0;right:50%;border-top:1.5px solid #CBD0DA;width:50%;height:18px}
+.tree li::after{right:auto;left:50%;border-left:1.5px solid #CBD0DA}.tree li:only-child::before,.tree li:only-child::after{display:none}.tree li:only-child{padding-top:0}
+.tree li:first-child::before,.tree li:last-child::after{border:0 none}.tree li:last-child::before{border-right:1.5px solid #CBD0DA;border-radius:0 6px 0 0}.tree li:first-child::after{border-radius:6px 0 0 0}
+.tree ul ul::before{content:"";position:absolute;top:0;left:50%;border-left:1.5px solid #CBD0DA;height:18px}
+.tree>li{padding-top:0}.tree>li::before,.tree>li::after{display:none}
+.node{border:1px solid var(--line);border-top:3px solid var(--brass2);background:#fff;border-radius:10px;padding:8px 10px;min-width:150px;max-width:190px;text-align:center;font-size:12px}
+.node .t{font-weight:700;font-size:12.5px;line-height:1.25}.node .d{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
+.node .p{margin-top:4px;color:var(--ink)}.node .open{color:var(--warn);font-weight:600}.node.vacant{border-top-color:var(--warn);background:#FFFBF4}
+@media print{header,.noprint{display:none!important}body{background:#fff}main{padding:0;max-width:none}.panel{border:0;padding:0}.node{break-inside:avoid}@page{size:A3 landscape;margin:10mm}}
+</style>
+</head>
+<body>
+<div id="gate" hidden><div class="card">
+  <div class="row"><div class="mark" style="width:38px;height:38px;border-radius:10px;background:linear-gradient(145deg,#D8BC86,#A8834B);display:grid;place-items:center;font-weight:800">HR</div><div><div class="eyebrow">Atraski People</div><h1>HR Admin console</h1></div></div>
+  <p class="muted" id="gateMsg">For the CEO and HR Admin only. Sign in with your Atraski People login.</p>
+  <form id="loginF" class="grid" style="grid-template-columns:1fr">
+    <input id="lEmail" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="lPass" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+  <a href="../" class="muted">← Back to Atraski People</a>
+</div></div>
+
+<div id="app" hidden>
+<header>
+  <div class="mark">HR</div><div><b>HR Admin</b><div style="font-size:11px">Atraski · At Buzz</div></div>
+  <nav id="nav">
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
+  </nav>
+  <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
+</header>
+<main id="main"></main>
+</div>
+<div id="toast" hidden></div>
+
+<script>
+(() => {
+"use strict";
+const SB_URL = "https://vqulrucfatgbfqirkmwf.supabase.co", SB_KEY = "sb_publishable_9lZzAiUW_67brwNbQh8o7w_2hP8q-Vi";
+const APP = "https://people.atraski.com/";
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const $ = s => document.querySelector(s);
+function h(tag, props, ...kids){ const e = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "style") e.style.cssText = v; else if (k in e && typeof v !== "string") e[k] = v; else e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; }
+let tt; const toast = m => { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 4200); };
+const inr = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+const dLong = s => { if (!s) return ""; const d = typeof s === "number" ? new Date(s) : new Date(String(s).length <= 10 ? s + "T00:00:00" : s); return isNaN(d) ? String(s) : d.toLocaleDateString("en-IN", { day:"numeric", month:"short", year:"numeric" }); };
+const slug = t => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || ("p" + Date.now());
+const ETYPES = [["employee","Employee"],["trainee","Trainee"],["intern","Intern"]];
+const BANDS = ["Senior Leadership","Senior","Mid","Entry","Trainee"];
+const COMPANIES = ["Atraski","At Buzz"];
+
+const S = { me:null, role:"", positions:[], ppl:{}, bands:{}, cands:[], life:[], policy:{}, view:"dash" };
+const isCEO = () => S.role === "owner";
+
+// ---------- data ----------
+async function getDoc(path){ const { data, error } = await sb.from("docs").select("data").eq("path", path).maybeSingle(); if (error) throw error; return data ? data.data : null; }
+async function setDoc(path, data){ const { error } = await sb.from("docs").upsert({ path, collection: path.split("/")[0], data, updated_by: S.me, updated_at: new Date().toISOString() }); if (error) throw error; }
+async function listDocs(prefix){ const { data, error } = await sb.from("docs").select("path,data").like("path", prefix + "/%"); if (error) throw error; return data || []; }
+async function call(body){
+  const { data } = await sb.auth.getSession(); const tok = data.session && data.session.access_token;
+  const fn = body.op === "cert_issue" ? "letters" : "drive";
+  const r = await fetch(SB_URL + "/functions/v1/" + fn, { method:"POST", headers:{ "Content-Type":"application/json", apikey: SB_KEY, Authorization: "Bearer " + tok }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j;
+}
+async function loadAll(){
+  const [pos, roles, bands, policy, cands, life] = await Promise.all([getDoc("config/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life")]);
+  S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
+  S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
+}
+const active = () => Object.entries(S.ppl).filter(([, p]) => p && p.name && !p.exited && !p.shared).map(([id, p]) => ({ id, ...p }));
+const holders = pos => active().filter(p => p.pos === pos.pos);
+const posByName = n => S.positions.find(p => p.pos === n);
+const offices = () => (S.policy.offices || []).map(o => [o.id, o.n]);
+async function savePositions(msg){ await setDoc("config/positions", { list: S.positions, updatedAt: new Date().toISOString() }); toast(msg || "Positions saved"); }
+function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disabled = true; try { await fn(); } catch (err) { toast(err.message || String(err)); } finally { btn.disabled = false; } }; }
+function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
+
+// ---------- views ----------
+const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister };
+function go(v){ S.view = v; location.hash = v; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); const m = $("#main"); m.replaceChildren(); try { VIEWS[v](m); } catch (e) { m.append(h("div", { class:"panel", text:"Couldn't show this page: " + e.message })); } }
+
+function seatStats(){
+  let seats = 0, filled = 0; const open = [];
+  for (const p of S.positions) { if (p.status === "closed") continue; const hc = Number(p.hc) || 1, f = holders(p).length; seats += hc; filled += Math.min(f, hc); if (f < hc) open.push({ p, n: hc - f }); }
+  return { seats, filled, open };
+}
+const STAGE = { invited:["Invited","warn"], returned:["Sent back","bad"], submitted:["Details in · issue LOI","brass"], loi_sent:["LOI sent","warn"], loi_accepted:["LOI accepted · confirm joining","ok"], declined:["Declined","bad"], joined:["Joined","ok"] };
+function allLetters(){
+  const out = [];
+  for (const l of S.life) for (const x of (l.letters || [])) out.push({ ref: x.ref, title: x.title || x.kind, kind: x.kind, who: (S.ppl[l.uid] || {}).name || l.uid, at: x.issuedAt, url: x.url || x.signedUrl, accepted: x.acceptedAt, needs: x.needsAccept });
+  for (const c of S.cands) if (c.loi && c.loi.ref) out.push({ ref: c.loi.ref, title: "Letter of intent", kind: "LOI", who: c.name, at: c.loi.issuedAt, url: c.loi.signedUrl || c.loi.url, accepted: c.loi.acceptedAt, needs: true });
+  const t = x => x ? new Date(x).getTime() || 0 : 0; return out.sort((a, b) => t(b.at) - t(a.at));
+}
+
+function viewDash(m){
+  const s = seatStats(), pipe = S.cands.filter(c => c.stage !== "joined" && c.stage !== "declined"), L = allLetters();
+  const probDue = active().filter(p => p.probEnd && !p.confirmed && p.probEnd <= new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10));
+  m.append(h("div", null, h("div", { class:"eyebrow", text:"HR Admin console" }), h("h1", { text:"Hire-to-exit, in one place" }), h("p", { class:"muted", style:"margin:4px 0 0", text:"Positions drive everything here: open seats feed hiring, hiring issues the LOI and appointment letter, and every letter lands in the register. Only the CEO and HR Admin can open this console." })),
+    h("div", { class:"stats" }, ...[[active().length, "People on roll"], [S.positions.filter(p => p.status !== "closed").length, "Positions"], [s.filled + " / " + s.seats, "Seats filled"], [s.open.reduce((a, x) => a + x.n, 0), "Open seats"], [pipe.length, "Candidates in pipeline"], [L.length, "Letters issued"]].map(([b, t]) => h("div", { class:"stat" }, h("b", { text: String(b) }), h("span", { text: t })))),
+    h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Open seats" }), h("button", { class:"btn sm", onclick: () => go("hire"), text:"Start hiring →" })),
+      s.open.length ? h("table", null, h("thead", null, h("tr", null, ...["Position","Department","Company","Reports to","Open"].map(t => h("th", { text:t })))), h("tbody", null, ...s.open.map(({ p, n }) => h("tr", null, h("td", { text:p.pos }), h("td", { text:p.dept }), h("td", { text:p.company || "" }), h("td", { text:p.reports }), h("td", null, h("span", { class:"pill warn", text: n + " open" })))))) : h("p", { class:"muted", text:"Every seat is filled." })),
+    h("div", { class:"panel" }, h("h2", { text:"Needs your attention" }),
+      h("ul", { style:"margin:0;padding-left:18px;display:grid;gap:4px" },
+        ...pipe.filter(c => ["submitted","loi_accepted"].includes(c.stage)).map(c => h("li", { text:`${c.name}: ${STAGE[c.stage][0]}` })),
+        ...probDue.map(p => h("li", { text:`${p.name}: probation ends ${dLong(p.probEnd)}. Confirm or extend in the portal (Hiring & exits).` })),
+        ...(!pipe.some(c => ["submitted","loi_accepted"].includes(c.stage)) && !probDue.length ? [h("li", { class:"muted", text:"Nothing waiting." })] : []))));
+}
+
+function viewPositions(m){
+  const depts = [...new Set(S.positions.map(p => p.dept))];
+  const tbody = h("tbody");
+  const posNames = () => ["—", ...S.positions.map(p => p.pos)];
+  const draw = () => {
+    tbody.replaceChildren(...S.positions.map((p, i) => {
+      const f = holders(p), b = S.bands[p.id] || {};
+      const inp = (k, attrs) => h("input", { value: p[k] ?? "", ...attrs, onchange: e => { p[k] = attrs && attrs.type === "number" ? Number(e.target.value) || 0 : e.target.value.trim(); dirty(); } });
+      const sel = (k, opts) => { const s = h("select", { onchange: e => { p[k] = e.target.value; dirty(); } }, ...opts.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h("option", { value:v, text:t, selected: (p[k] || "") === v }); })); return s; };
+      const band = k => h("input", { type:"number", placeholder: k === "min" ? "min" : "max", value: b[k] || "", style:"width:80px", onchange: e => { S.bands[p.id] = { ...(S.bands[p.id] || {}), [k]: Number(e.target.value) || 0 }; bandsDirty = true; dirty(); } });
+      return h("tr", null,
+        h("td", null, inp("pos")), h("td", null, h("input", { value:p.dept, list:"deptList", onchange: e => { p.dept = e.target.value.trim(); dirty(); } })), h("td", null, sel("company", COMPANIES)),
+        h("td", null, sel("band", BANDS)), h("td", null, sel("etype", ETYPES)), h("td", null, sel("reports", posNames().filter(n => n !== p.pos))),
+        h("td", { style:"width:64px" }, inp("hc", { type:"number", min:0 })), h("td", { style:"width:70px" }, inp("prob", { type:"number", min:0, title:"Probation days" })),
+        isCEO() ? h("td", { style:"white-space:nowrap" }, band("min"), " ", band("max")) : null,
+        h("td", null, f.length ? f.map(x => x.name).join(", ") : h("span", { class:"muted", text:"—" }), " ", h("span", { class: "pill " + (f.length >= (p.hc || 1) ? "ok" : "warn"), text: `${f.length}/${p.hc || 1}` })),
+        h("td", null, sel("status", [["open","Active"],["closed","Closed"]])),
+        h("td", null, h("button", { class:"btn sm bad", type:"button", text:"×", title:"Remove position", onclick: () => { if (f.length) { toast(`${f.map(x => x.name).join(", ")} still hold this position. Move them first in the portal (People).`); return; } if (!confirm(`Remove "${p.pos}"?`)) return; S.positions.splice(i, 1); dirty(); draw(); } })));
+    }));
+  };
+  let bandsDirty = false; const saveB = bbtn("Save changes", async () => {
+    const names = S.positions.map(p => p.pos); if (names.some(n => !n)) throw new Error("Every position needs a title."); if (new Set(names).size !== names.length) throw new Error("Two positions have the same title.");
+    await savePositions(); if (bandsDirty && isCEO()) { await setDoc("hradmin/bands", S.bands); bandsDirty = false; } saveB.textContent = "Saved"; }, "primary");
+  const dirty = () => { saveB.textContent = "Save changes"; };
+  const nf = { pos: h("input", { placeholder:"Position title, e.g. Social Media Executive" }), dept: h("input", { placeholder:"Department", list:"deptList" }) };
+  m.append(h("div", { class:"panel" },
+    h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Positions master" }), h("h2", { text:"Every role, its seats and who reports to whom" })), saveB),
+    h("p", { class:"muted", style:"margin:0", text:`Edit any cell, then press Save. The organogram, the portal's Structure page, the hiring form and the offer letters all read from this list. Seats = headcount for the role; probation is in days (0 = no probation).${isCEO() ? " Salary bands (monthly CTC) are visible only to you and HR Admin." : ""}` }),
+    h("datalist", { id:"deptList" }, ...depts.map(d => h("option", { value:d }))),
+    h("div", { class:"row" }, nf.pos, nf.dept, bbtn("Add position", async () => { const t = nf.pos.value.trim(), d = nf.dept.value.trim(); if (!t || !d) throw new Error("Add the title and department."); if (posByName(t)) throw new Error("That position already exists."); let id = slug(t); while (S.positions.some(p => p.id === id)) id += "-2"; S.positions.push({ id, dept:d, pos:t, band:"Mid", etype:"employee", hc:1, reports:"Founder & CEO", prob:60, company:"Atraski", status:"open" }); nf.pos.value = ""; draw(); dirty(); toast("Added. Set its details and press Save."); })),
+    h("div", { style:"overflow:auto" }, h("table", { class:"postbl" }, h("thead", null, h("tr", null, ...["Position","Department","Company","Level","Type","Reports to","Seats","Probation", ...(isCEO() ? ["Salary band ₹/month"] : []), "Held by","Status",""].map(t => h("th", { text:t })))), tbody))));
+  draw();
+}
+
+function buildTree(){
+  const live = S.positions.filter(p => p.status !== "closed"), names = new Set(live.map(p => p.pos));
+  const kids = {}; const roots = [];
+  for (const p of live) { if (p.reports && names.has(p.reports) && p.reports !== p.pos) (kids[p.reports] = kids[p.reports] || []).push(p); else roots.push(p); }
+  const seen = new Set();
+  const node = p => { if (seen.has(p.pos)) return null; seen.add(p.pos); const f = holders(p), hc = Number(p.hc) || 1;
+    return h("li", null, h("div", { class:"node" + (f.length ? "" : " vacant") }, h("div", { class:"d", text: p.dept }), h("div", { class:"t", text: p.pos }),
+      h("div", { class:"p" }, ...(f.length ? [f.map(x => x.name).join(", ")] : []), f.length < hc ? h("div", { class:"open", text: `${hc - f.length} open seat${hc - f.length > 1 ? "s" : ""}` }) : null)),
+      (kids[p.pos] || []).length ? h("ul", null, ...kids[p.pos].map(node)) : null); };
+  return h("ul", { class:"tree" }, ...roots.map(node));
+}
+function viewOrg(m){
+  const unplaced = active().filter(p => !p.pos || !posByName(p.pos));
+  const tree = buildTree(), orgBox = h("div", { class:"org" }, tree); let z = 0;
+  const fit = () => { tree.style.zoom = 1; const w = tree.scrollWidth, avail = orgBox.clientWidth || 1100; z = Math.max(0.6, Math.min(1, avail / w)); tree.style.zoom = z; orgBox.scrollLeft = (orgBox.scrollWidth - orgBox.clientWidth) / 2; zl.textContent = Math.round(z * 100) + "%"; };
+  const zoomBy = d => { z = Math.max(0.3, Math.min(1.5, z + d)); tree.style.zoom = z; zl.textContent = Math.round(z * 100) + "%"; };
+  const zl = h("span", { class:"muted", style:"min-width:42px;text-align:center" });
+  setTimeout(fit, 0); window.onbeforeprint = fit;
+  m.append(h("div", { class:"panel" },
+    h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Live organogram · " + new Date().toLocaleDateString("en-IN", { month:"long", year:"numeric" }) }), h("h2", { text:"Atraski · At Buzz organisation chart" })),
+      h("div", { class:"row noprint" }, h("button", { class:"btn sm", onclick: () => zoomBy(-0.1), text:"−" }), zl, h("button", { class:"btn sm", onclick: () => zoomBy(0.1), text:"+" }), h("button", { class:"btn sm", onclick: fit, text:"Fit" }), h("button", { class:"btn", onclick: () => window.print(), text:"Download PDF" }), h("button", { class:"btn", onclick: () => go("pos"), text:"Edit positions" }))),
+    h("p", { class:"muted noprint", style:"margin:0", text:"Built automatically from the positions master and each person's position. Amber boxes are open seats. For the PDF, choose \"Save as PDF\" in the print dialog (A3 landscape)." }),
+    orgBox,
+    unplaced.length ? h("p", { class:"muted", text:`Not on the chart because their position isn't in the master: ${unplaced.map(p => `${p.name}${p.pos ? " (" + p.pos + ")" : ""}`).join(", ")}. Set their position on the portal's People page.` }) : null));
+}
+
+function viewHire(m){
+  const s = seatStats();
+  const f = { pos: h("select", null, h("option", { value:"", text:"Pick the position" }), ...S.positions.filter(p => p.status !== "closed").map(p => { const o = s.open.find(x => x.p === p); return h("option", { value:p.pos, text: p.pos + (o ? ` · ${o.n} open` : " · filled") }); })),
+    name: h("input", { placeholder:"Candidate's full name" }), email: h("input", { type:"email", placeholder:"Candidate's email" }), phone: h("input", { placeholder:"Mobile" }),
+    tenure: h("select", null, h("option", { value:"3", text:"3 months (interns)" }), h("option", { value:"6", text:"6 months (interns)" })),
+    base: h("select", null, ...offices().map(([v, t]) => h("option", { value:v, text:t }))), ctc: h("input", { type:"number", placeholder:"Monthly CTC / stipend ₹" }), join: h("input", { type:"date" }) };
+  const info = h("div", { class:"muted" });
+  f.pos.onchange = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id]; const mgr = managerFor(p);
+    info.textContent = `${p.dept} · ${p.company} · ${ETYPES.find(x => x[0] === p.etype)?.[1] || p.etype} · reports to ${p.reports}${mgr ? " (" + mgr.name + ")" : ""} · probation ${p.prob || 0} days${b && (b.min || b.max) ? ` · band ${inr(b.min)}–${inr(b.max)}` : ""}`; };
+  const out = h("div", { class:"muted" });
+  const go2 = bbtn("Invite candidate", async () => {
+    const p = posByName(f.pos.value); if (!p) throw new Error("Pick the position."); if (!f.name.value.trim() || !f.email.value.trim()) throw new Error("Add the name and email.");
+    const b = S.bands[p.id], ctc = Number(f.ctc.value) || 0; if (b && b.max && ctc > b.max && !confirm(`${inr(ctc)} is above the band for this role (${inr(b.max)}). Continue?`)) return;
+    const mgr = managerFor(p);
+    const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: p.etype, tenure: Number(f.tenure.value), base: f.base.value, manager: mgr ? mgr.id : "", ctc, join: f.join.value, appUrl: APP });
+    out.replaceChildren(r.emailed ? "Invite emailed with their private link. " : "Candidate added. Email isn't connected: send them this link. ", r.link ? h("a", { href:r.link, target:"_blank", rel:"noopener", text:"Their link" }) : "");
+    f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; await loadAll(); drawList();
+  }, "primary");
+  const list = h("div");
+  const drawList = () => {
+    const cs = S.cands.slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    list.replaceChildren(cs.length ? h("div", { style:"overflow:auto" }, h("table", null, h("thead", null, h("tr", null, ...["Candidate","Position","Terms","Stage","Next step"].map(t => h("th", { text:t })))), h("tbody", null, ...cs.map(candRow)))) : h("p", { class:"muted", text:"No candidates yet. Invite one above." }));
+  };
+  const candRow = c => {
+    const st = STAGE[c.stage] || [c.stage, ""]; let next = h("span", { class:"muted", text:"—" });
+    if (["invited","returned"].includes(c.stage)) next = h("div", { class:"row" }, h("button", { class:"btn sm", onclick: () => copy(`${APP}join.html#${c.cid}.${c.token}`), text:"Copy their link" }), h("span", { class:"muted", text: c.openedAt ? "Opened" : "Not opened yet" }));
+    if (c.stage === "submitted") { const by = h("input", { type:"date", value: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), title:"Accept by" });
+      next = h("div", { class:"row" }, h("span", { class:"muted", text:"accept by" }), by, bbtn("Issue LOI", async () => { if (!c.ctc || !c.join) throw new Error("Set the CTC and joining date in the portal (Hiring & exits) first."); if (!confirm(`Issue the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month, joining ${dLong(c.join)}? It is saved to Drive and emailed.`)) return; await call({ op:"loi_issue", cid:c.cid, acceptBy: by.value }); toast("LOI issued and emailed"); await loadAll(); drawList(); }, "primary sm")); }
+    if (c.stage === "loi_sent") next = h("span", { class:"muted", text:`${c.loi.ref} · accept by ${dLong(c.loi.acceptBy)}` });
+    if (c.stage === "loi_accepted") next = h("a", { class:"btn sm primary", href: APP + "#life", text:"Confirm joining in portal →" });
+    if (c.stage === "joined") next = h("span", { class:"muted", text:"Appointment / engagement letter sent" });
+    return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email })), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
+  };
+  m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
+      h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager and probation. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
+      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Internship length", f.tenure)),
+      info, h("div", { class:"row" }, go2), out),
+    h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
+  drawList();
+}
+function managerFor(p){ const boss = posByName(p.reports); if (!boss) return null; return holders(boss)[0] || null; }
+function copy(t){ navigator.clipboard.writeText(t).then(() => toast("Copied"), () => prompt("Copy this:", t)); }
+
+const LTYPES = [["SAL","Salary / employment certificate"],["NOC","No-objection certificate (NOC)"],["WRN","Warning letter"],["ICC","Internship completion certificate"]];
+function viewLetters(m){
+  const emp = h("select", null, h("option", { value:"", text:"Pick the person" }), ...active().sort((a, b) => a.name.localeCompare(b.name)).map(p => h("option", { value:p.id, text:`${p.name}${p.pos ? " · " + p.pos : ""}` })));
+  const what = h("select", null, ...LTYPES.map(([v, t]) => h("option", { value:v, text:t })));
+  const F = { purpose: h("input", { placeholder:"e.g. home loan application with HDFC Bank" }), to: h("input", { placeholder:"Addressed to (optional), e.g. Regional Passport Office" }), show: h("input", { type:"checkbox" }),
+    subject: h("input", { placeholder:"e.g. Repeated late arrival" }), respond: h("input", { type:"date" }), details: h("textarea", { placeholder:"What happened, with dates" }), expect: h("textarea", { placeholder:"What you expect from now on" }),
+    from: h("input", { type:"date" }), to2: h("input", { type:"date" }), note: h("input", { placeholder:"One line on their work (optional)" }) };
+  const rows = { SAL: [h("label", { class:"f" }, "Purpose", F.purpose), isCEO() ? h("label", { class:"f row", style:"align-items:center" }, F.show, "Show salary (CEO only). Unticked = employment certificate") : null],
+    NOC: [h("label", { class:"f" }, "Purpose", F.purpose), h("label", { class:"f" }, "Addressed to", F.to)],
+    WRN: [h("label", { class:"f" }, "Subject", F.subject), h("label", { class:"f" }, "Reply by", F.respond), h("label", { class:"f", style:"grid-column:1/-1" }, "What happened", F.details), h("label", { class:"f", style:"grid-column:1/-1" }, "What we expect", F.expect)],
+    ICC: [h("label", { class:"f" }, "From", F.from), h("label", { class:"f" }, "To", F.to2), h("label", { class:"f", style:"grid-column:1/-1" }, "Note", F.note)] };
+  const box = h("div", { class:"grid" });
+  const sync = () => { box.replaceChildren(...(rows[what.value] || []).filter(Boolean)); const p = S.ppl[emp.value]; if (what.value === "ICC" && p) { F.from.value = F.from.value || p.join || ""; } };
+  what.onchange = sync; emp.onchange = sync; sync();
+  const res = h("div", { class:"muted" });
+  const issue = bbtn("Issue and email", async () => {
+    if (!emp.value) throw new Error("Pick the person."); const w = what.value, p = S.ppl[emp.value];
+    if (w === "WRN" && !confirm(`Send a warning letter to ${p.name}? It is saved to their file and emailed to them.`)) return;
+    const r = await call({ op:"cert_issue", uid: emp.value, what: w, purpose: F.purpose.value.trim(), to: w === "ICC" ? F.to2.value : F.to.value.trim(), showSalary: isCEO() && F.show.checked, subject: F.subject.value.trim(), respondBy: F.respond.value, details: F.details.value.trim(), expect: F.expect.value.trim(), from: F.from.value, note: F.note.value.trim() });
+    res.replaceChildren(`${r.letter.title} ${r.letter.ref} issued${r.emailed ? " and emailed" : ""}. `, r.letter.url ? h("a", { href:r.letter.url, target:"_blank", rel:"noopener", text:"Open PDF" }) : "");
+    Object.values(F).forEach(x => { if (x.type === "checkbox") x.checked = false; else x.value = ""; }); await loadAll();
+  }, "primary");
+  const auto = [["Letter of intent (LOI)","Hiring tab: issued when a candidate's details are in; they e-sign it."],["Appointment / internship / traineeship letter","Sent automatically when you confirm joining; they accept it in the portal."],["Probation confirmation or extension","Portal → Hiring & exits, from the probation reminder."],["Appraisal / increment letter","Portal → Reviews, when an appraisal is approved."],["Resignation acknowledgement, No Dues, F&F statement, relieving and experience letters","Portal → Hiring & exits → the person's exit. Interns also get the completion certificate automatically at F&F."]];
+  m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Letters hub" }), h("h2", { text:"Issue a letter on request" })),
+      h("p", { class:"muted", style:"margin:0", text:"Each letter gets a reference number, is saved as a PDF in the person's Drive folder, emailed to them, and shown under My letters in their portal." }),
+      h("div", { class:"grid" }, h("label", { class:"f" }, "Person", emp), h("label", { class:"f" }, "Letter", what)), box, h("div", { class:"row" }, issue), res),
+    h("div", { class:"panel" }, h("h2", { text:"Letters the system issues by itself" }),
+      h("table", null, h("tbody", null, ...auto.map(([a, b]) => h("tr", null, h("td", { style:"font-weight:600;width:40%", text:a }), h("td", { class:"muted", text:b })))))));
+}
+
+function viewRegister(m){
+  const L = allLetters(); const q = h("input", { placeholder:"Search name, reference or letter", style:"min-width:260px" }); const tb = h("tbody");
+  const draw = () => { const s = q.value.trim().toLowerCase(); const rows = L.filter(x => !s || [x.ref, x.title, x.who].join(" ").toLowerCase().includes(s));
+    tb.replaceChildren(...(rows.length ? rows.map(x => h("tr", null, h("td", { style:"font-family:ui-monospace,monospace;font-size:12px", text:x.ref || "—" }), h("td", { text:x.title }), h("td", { text:x.who }), h("td", { text: dLong(x.at) }),
+      h("td", null, x.needs ? h("span", { class:"pill " + (x.accepted ? "ok" : "warn"), text: x.accepted ? "Accepted" : "Awaiting acceptance" }) : h("span", { class:"pill", text:"Issued" })), h("td", null, x.url ? h("a", { href:x.url, target:"_blank", rel:"noopener", text:"PDF" }) : ""))) : [h("tr", null, h("td", { colspan:6, class:"muted", text:"No letters issued yet." }))])); };
+  q.oninput = draw;
+  const csv = () => { const rows = [["Reference","Letter","Person","Issued","Status","PDF"], ...L.map(x => [x.ref, x.title, x.who, x.at ? new Date(x.at).toISOString().slice(0, 10) : "", x.needs ? (x.accepted ? "Accepted" : "Awaiting acceptance") : "Issued", x.url || ""])];
+    const blob = new Blob([rows.map(r => r.map(v => `"${String(v || "").replace(/"/g, '""')}"`).join(",")).join("\n")], { type:"text/csv" }); const a = h("a", { href: URL.createObjectURL(blob), download:"letters-register.csv" }); a.click(); };
+  m.append(h("div", { class:"panel" }, h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Letters register" }), h("h2", { text:`Every letter issued (${L.length})` })), h("div", { class:"row" }, q, h("button", { class:"btn", onclick: csv, text:"Download CSV" }))),
+    h("div", { style:"overflow:auto" }, h("table", null, h("thead", null, h("tr", null, ...["Reference","Letter","Person","Issued","Status",""].map(t => h("th", { text:t })))), tb))));
+  draw();
+}
+
+// ---------- boot ----------
+async function boot(){
+  const { data } = await sb.auth.getSession(); const u = data.session && data.session.user;
+  if (!u) { $("#gate").hidden = false; $("#app").hidden = true; return; }
+  const { data: mem } = await sb.from("members").select("role,name").eq("user_id", u.id).maybeSingle();
+  if (!mem || !["owner","hr"].includes(mem.role)) { $("#gate").hidden = false; $("#app").hidden = true; $("#loginF").hidden = true; $("#gateMsg").textContent = "This console is only for the CEO and HR Admin. Your login doesn't have access."; return; }
+  S.me = u.id; S.role = mem.role; $("#who").textContent = (mem.role === "owner" ? "CEO" : "HR Admin") + " · " + (mem.name || u.email);
+  $("#gate").hidden = true; $("#app").hidden = false; $("#main").replaceChildren(h("p", { class:"muted", text:"Loading…" }));
+  try { await loadAll(); } catch (e) { $("#main").replaceChildren(h("div", { class:"panel", text:"Couldn't load: " + e.message })); return; }
+  const v = location.hash.slice(1); go(VIEWS[v] ? v : "dash");
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.v); });
+$("#loginF").addEventListener("submit", async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: $("#lEmail").value.trim(), password: $("#lPass").value }); if (error) { $("#gateMsg").textContent = "That email and password don't match. Use your Atraski People / AdBuzz HQ login."; return; } boot(); });
+$("#logout").addEventListener("click", async e => { e.preventDefault(); await sb.auth.signOut(); location.reload(); });
+boot();
+})();
+</script>
+</body>
+</html>
