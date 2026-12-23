@@ -5194,7 +5194,7 @@ function route(){
   const allowed = role === "admin" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs",...(canCirculate() && !S.tech && !S.viewAs.role ? ["life"] : []), "people","org", ...(prAccess() ? ["payrun"] : []), "policy"] : role === "manager" ? ["home","inbox","me","travel","perf","payslips","onboard","team","directory","docs"] : ["home","inbox","me","travel","perf","payslips","onboard","directory","docs"];
   if (S.finHead && !S.owner && !S.viewAs.role && !allowed.includes("payrun")) allowed.splice(allowed.indexOf("directory"), 0, "payrun");
   if (S.hrTeam && !S.viewAs.role) for (const v of ["people", "org", "policy"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }
-  if (S.tech) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
+  if (S.tech || !S.owner || S.viewAs.role) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }   // payslips page off for now: CEO only (Dec 2026)
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
   if (S.orgChart && S.orgChart.visible && allowed.includes("directory")) allowed.splice(allowed.indexOf("directory") + 1, 0, "chart");
