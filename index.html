@@ -4995,7 +4995,8 @@ function renderHome(){
     : h("div", { class:"empty", text:"No holidays added for the coming months. HR adds them on the Policy page." })));
   // payslip
   const slips = Object.values((S.myPay && S.myPay.slips) || {}).sort((a, b) => b.ym.localeCompare(a.ym));
-  if (slips.length && (S.payOn || S.owner)) { const s0 = slips[0]; W.push(widget("Latest payslip", h("div", { class:"stack", style:"gap:8px" },
+  if (false && slips.length && (S.payOn || S.owner)) { const s0 = slips[0]; W.push(widget("Latest payslip",   // no salary figures on the home page (CEO decision, Dec 2026)
+ h("div", { class:"stack", style:"gap:8px" },
     h("div", { class:"meta", text: ymLabel(s0.ym) }), h("div", { class:"row between" }, h("b", { class:"mono", style:"font-size:24px", text: S.showPay ? inr(s0.total) : "₹ • • • • •" }), h("button", { class:"btn sm", type:"button", onclick: () => { S.showPay = !S.showPay; renderHome(); }, text: S.showPay ? "Hide" : "Show" })),
     h("span", { class:"pill " + (s0.status === "Paid" ? "c-approved" : "c-pending"), text: s0.status === "Paid" ? `Paid ${s0.paidOn ? dLong(s0.paidOn) : ""}` : `Due by ${s0.cycle}th` })), { link:["#payslips", "All payslips"] })); }
   // celebrations
