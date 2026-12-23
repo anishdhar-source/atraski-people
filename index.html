@@ -849,7 +849,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
   <section id="v-org" class="stack" hidden>
     <div class="panel stack">
       <div class="row between"><div><span class="eyebrow">Atraski · At Buzz · November 2026</span><h2>Organisation structure</h2></div><span class="muted" id="orgSummary" style="font-size:13px"></span></div>
-      <p class="muted" style="margin:0;font-size:13px">Every role at Atraski and At Buzz as set in the November 2026 Employee Mapping: who holds it, who they report to, and the seats still open. Change a person's role and manager on the Employee records page.</p>
+      <p class="muted" style="margin:0;font-size:13px">Every role at Atraski and At Buzz as set in the November 2026 Employee Mapping: who holds it and who they report to. Change a person's role and manager on the Employee records page.</p>
       <div class="depts" id="depts"></div>
       <div id="unassigned"></div>
     </div>
@@ -3775,19 +3775,21 @@ function renderOrg(){
   if (realRole() !== "admin") return;
   const ids = teamIds(), byPos = {};
   for (const id of ids) { const p = person(id).pos; if (p) (byPos[p] = byPos[p] || []).push(id); }
+  // open seats (who we're hiring for) are shown only to the CEO and HR Admin
+  const seeOpen = (S.owner || (S.hr && !S.tech)) && !S.viewAs.role;
   let filled = 0, target = 0;
-  $("#depts").replaceChildren(...DEPTS.map(dept => {
-    const rows = POS.filter(p => p.dept === dept);
+  $("#depts").replaceChildren(...DEPTS.filter(dept => seeOpen || POS.some(p => p.dept === dept && (byPos[p.pos] || []).length)).map(dept => {
+    const rows = POS.filter(p => p.dept === dept && (seeOpen || (byPos[p.pos] || []).length));
     const actual = rows.reduce((n, p) => n + (byPos[p.pos] || []).length, 0), tmin = rows.reduce((n, p) => n + parseInt(p.hc, 10), 0);
     filled += actual; target += tmin;
-    return h("div", { class:"dept" }, h("div", { class:"row between" }, h("h3", { text: dept }), h("span", { class:"hc " + (actual >= tmin ? "ok" : "short"), text: `${actual} / ${tmin} people` })),
+    return h("div", { class:"dept" }, h("div", { class:"row between" }, h("h3", { text: dept }), seeOpen ? h("span", { class:"hc " + (actual >= tmin ? "ok" : "short"), text: `${actual} / ${tmin} people` }) : h("span", { class:"hc", text: `${actual} ${actual === 1 ? "person" : "people"}` })),
       ...rows.map(p => { const who = byPos[p.pos] || [], n = parseInt(p.hc, 10);
         return h("div", { class:"posrow" }, h("div", { style:"min-width:0" }, h("div", { style:"font-weight:600", text: p.pos }),
             h("div", { class:"meta muted", text: `${p.band} · ${ETYPE[p.etype]} · reports to ${p.reports}${p.prob ? ` · ${p.prob}-day probation` : ""}` }),
             who.length ? h("div", { class:"who-list" }, ...who.map(id => h("span", { class:"chip", text: nameOf(id) }))) : null),
-          h("span", { class:"hc " + (who.length >= n ? "ok" : "short"), text: who.length >= n ? `${who.length} / ${p.hc}` : `${who.length} / ${p.hc} · ${n - who.length} open` })); }));
+          seeOpen ? h("span", { class:"hc " + (who.length >= n ? "ok" : "short"), text: who.length >= n ? `${who.length} / ${p.hc}` : `${who.length} / ${p.hc} · ${n - who.length} open` }) : null); }));
   }));
-  $("#orgSummary").textContent = `${filled} of ${target} seats filled · ${target - filled > 0 ? (target - filled) + " open" : "none open"}`;
+  $("#orgSummary").textContent = seeOpen ? `${filled} of ${target} seats filled · ${target - filled > 0 ? (target - filled) + " open" : "none open"}` : `${filled} people`;
   const un = ids.filter(id => !person(id).pos);
   $("#unassigned").replaceChildren(...(un.length ? [h("div", { class:"stack", style:"gap:6px" }, h("span", { class:"eyebrow", text:`No position yet (${un.length})` }), h("div", { class:"who-list", style:"display:flex;flex-wrap:wrap;gap:4px" }, ...un.map(id => h("span", { class:"chip", text: nameOf(id) }))))] : []));
 }

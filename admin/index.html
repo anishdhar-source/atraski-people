@@ -104,7 +104,7 @@ async function call(body){
   const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j;
 }
 async function loadAll(){
-  const [pos, roles, bands, policy, cands, life] = await Promise.all([getDoc("config/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life")]);
+  const [pos, roles, bands, policy, cands, life] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life")]);
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
 }
@@ -112,7 +112,7 @@ const active = () => Object.entries(S.ppl).filter(([, p]) => p && p.name && !p.e
 const holders = pos => active().filter(p => p.pos === pos.pos);
 const posByName = n => S.positions.find(p => p.pos === n);
 const offices = () => (S.policy.offices || []).map(o => [o.id, o.n]);
-async function savePositions(msg){ await setDoc("config/positions", { list: S.positions, updatedAt: new Date().toISOString() }); toast(msg || "Positions saved"); }
+async function savePositions(msg){ await setDoc("hradmin/positions", { list: S.positions, updatedAt: new Date().toISOString() }); toast(msg || "Positions saved"); }
 function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disabled = true; try { await fn(); } catch (err) { toast(err.message || String(err)); } finally { btn.disabled = false; } }; }
 function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
 
