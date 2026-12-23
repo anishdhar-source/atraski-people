@@ -66,7 +66,7 @@ td input,td select{width:100%}textarea{width:100%;min-height:70px}
 <header>
   <div class="mark">HR</div><div><b>HR Admin</b><div style="font-size:11px">Atraski · At Buzz</div></div>
   <nav id="nav">
-    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
   </nav>
   <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
 </header>
@@ -117,7 +117,7 @@ function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disable
 function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
 
 // ---------- views ----------
-const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister };
+const VIEWS = { dash: viewDash, pos: viewPositions, hire: viewHire, letters: viewLetters, reg: viewRegister };
 function go(v){ S.view = v; location.hash = v; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); const m = $("#main"); m.replaceChildren(); try { VIEWS[v](m); } catch (e) { m.append(h("div", { class:"panel", text:"Couldn't show this page: " + e.message })); } }
 
 function seatStats(){
@@ -174,7 +174,7 @@ function viewPositions(m){
   const nf = { pos: h("input", { placeholder:"Position title, e.g. Social Media Executive" }), dept: h("input", { placeholder:"Department", list:"deptList" }) };
   m.append(h("div", { class:"panel" },
     h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Positions master" }), h("h2", { text:"Every role, its seats and who reports to whom" })), saveB),
-    h("p", { class:"muted", style:"margin:0", text:`Edit any cell, then press Save. The organogram, the portal's Structure page, the hiring form and the offer letters all read from this list. Seats = headcount for the role; probation is in days (0 = no probation).${isCEO() ? " Salary bands (monthly CTC) are visible only to you and HR Admin." : ""}` }),
+    h("p", { class:"muted", style:"margin:0", text:`Edit any cell, then press Save. The hiring form and the offer letters here read from this list. The portal's Structure page and the organogram are not changed by this list. Seats = headcount for the role; probation is in days (0 = no probation).${isCEO() ? " Salary bands (monthly CTC) are visible only to you and HR Admin." : ""}` }),
     h("datalist", { id:"deptList" }, ...depts.map(d => h("option", { value:d }))),
     h("div", { class:"row" }, nf.pos, nf.dept, bbtn("Add position", async () => { const t = nf.pos.value.trim(), d = nf.dept.value.trim(); if (!t || !d) throw new Error("Add the title and department."); if (posByName(t)) throw new Error("That position already exists."); let id = slug(t); while (S.positions.some(p => p.id === id)) id += "-2"; S.positions.push({ id, dept:d, pos:t, band:"Mid", etype:"employee", hc:1, reports:"Founder & CEO", prob:60, company:"Atraski", status:"open" }); nf.pos.value = ""; draw(); dirty(); toast("Added. Set its details and press Save."); })),
     h("div", { style:"overflow:auto" }, h("table", { class:"postbl" }, h("thead", null, h("tr", null, ...["Position","Department","Company","Level","Type","Reports to","Seats","Probation", ...(isCEO() ? ["Salary band ₹/month"] : []), "Held by","Status",""].map(t => h("th", { text:t })))), tbody))));

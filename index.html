@@ -5268,8 +5268,6 @@ async function init(){
     route(); renderPayrun(); renderPayslips(); renderHome(); }, () => {});
   db.doc("config/hrdrive").onSnapshot(s => { S.hrdrive = s.data() || null; renderHrDocs(); }, () => {});
   db.doc("config/kra").onSnapshot(s => { S.kra = (s.data() && s.data().sheets) || {}; renderPerf(); }, () => {});
-  db.doc("config/positions").onSnapshot(s => { const l = s.data() && s.data().list; if (!Array.isArray(l) || !l.length) return; const live = l.filter(x => x && x.pos && x.status !== "closed").map(x => ({ dept: x.dept, pos: x.pos, band: x.band, etype: x.etype, hc: String(x.hc ?? 1), reports: x.reports, prob: Number(x.prob) || 0 }));
-    POS.splice(0, POS.length, ...live); DEPTS.splice(0, DEPTS.length, ...new Set(live.map(p => p.dept))); const dl = $("#lfPosList"); if (dl) dl.replaceChildren(); renderAll(); }, () => {});
   db.doc("config/roles").onSnapshot(s => { S.ppl = (s.data() && s.data().users) || {}; S.pplExists = s.exists; route(); refreshNames(); renderAll(); }, () => {});
   if (S.uid) {
     db.doc(`att/${S.uid}`).onSnapshot(async s => {
