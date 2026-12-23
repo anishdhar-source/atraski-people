@@ -66,7 +66,7 @@ td input,td select{width:100%}textarea{width:100%;min-height:70px}
 <header>
   <div class="mark">HR</div><div><b>HR Admin</b><div style="font-size:11px">Atraski · At Buzz</div></div>
   <nav id="nav">
-    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
   </nav>
   <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
 </header>
@@ -104,7 +104,8 @@ async function call(body){
   const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j;
 }
 async function loadAll(){
-  const [pos, roles, bands, policy, cands, life] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life")]);
+  const [pos, roles, bands, policy, cands, life, oc] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart")]);
+  S.orgPub = oc || { visible:false };
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
 }
@@ -117,7 +118,7 @@ function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disable
 function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
 
 // ---------- views ----------
-const VIEWS = { dash: viewDash, pos: viewPositions, hire: viewHire, letters: viewLetters, reg: viewRegister };
+const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister };
 function go(v){ S.view = v; location.hash = v; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); const m = $("#main"); m.replaceChildren(); try { VIEWS[v](m); } catch (e) { m.append(h("div", { class:"panel", text:"Couldn't show this page: " + e.message })); } }
 
 function seatStats(){
@@ -174,7 +175,7 @@ function viewPositions(m){
   const nf = { pos: h("input", { placeholder:"Position title, e.g. Social Media Executive" }), dept: h("input", { placeholder:"Department", list:"deptList" }) };
   m.append(h("div", { class:"panel" },
     h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Positions master" }), h("h2", { text:"Every role, its seats and who reports to whom" })), saveB),
-    h("p", { class:"muted", style:"margin:0", text:`Edit any cell, then press Save. The hiring form and the offer letters here read from this list. The portal's Structure page and the organogram are not changed by this list. Seats = headcount for the role; probation is in days (0 = no probation).${isCEO() ? " Salary bands (monthly CTC) are visible only to you and HR Admin." : ""}` }),
+    h("p", { class:"muted", style:"margin:0", text:`Edit any cell, then press Save. The hiring form and the offer letters here read from this list. The organogram in this console updates from it; employees see the organogram only after you switch it on there. Seats = headcount for the role; probation is in days (0 = no probation).${isCEO() ? " Salary bands (monthly CTC) are visible only to you and HR Admin." : ""}` }),
     h("datalist", { id:"deptList" }, ...depts.map(d => h("option", { value:d }))),
     h("div", { class:"row" }, nf.pos, nf.dept, bbtn("Add position", async () => { const t = nf.pos.value.trim(), d = nf.dept.value.trim(); if (!t || !d) throw new Error("Add the title and department."); if (posByName(t)) throw new Error("That position already exists."); let id = slug(t); while (S.positions.some(p => p.id === id)) id += "-2"; S.positions.push({ id, dept:d, pos:t, band:"Mid", etype:"employee", hc:1, reports:"Founder & CEO", prob:60, company:"Atraski", status:"open" }); nf.pos.value = ""; draw(); dirty(); toast("Added. Set its details and press Save."); })),
     h("div", { style:"overflow:auto" }, h("table", { class:"postbl" }, h("thead", null, h("tr", null, ...["Position","Department","Company","Level","Type","Reports to","Seats","Probation", ...(isCEO() ? ["Salary band ₹/month"] : []), "Held by","Status",""].map(t => h("th", { text:t })))), tbody))));
@@ -203,9 +204,30 @@ function viewOrg(m){
     h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Live organogram · " + new Date().toLocaleDateString("en-IN", { month:"long", year:"numeric" }) }), h("h2", { text:"Atraski · At Buzz organisation chart" })),
       h("div", { class:"row noprint" }, h("button", { class:"btn sm", onclick: () => zoomBy(-0.1), text:"−" }), zl, h("button", { class:"btn sm", onclick: () => zoomBy(0.1), text:"+" }), h("button", { class:"btn sm", onclick: fit, text:"Fit" }), h("button", { class:"btn", onclick: () => window.print(), text:"Download PDF" }), h("button", { class:"btn", onclick: () => go("pos"), text:"Edit positions" }))),
     h("p", { class:"muted noprint", style:"margin:0", text:"Built automatically from the positions master and each person's position. Amber boxes are open seats. For the PDF, choose \"Save as PDF\" in the print dialog (A3 landscape)." }),
+    pubBox(),
     orgBox,
     unplaced.length ? h("p", { class:"muted", text:`Not on the chart because their position isn't in the master: ${unplaced.map(p => `${p.name}${p.pos ? " (" + p.pos + ")" : ""}`).join(", ")}. Set their position on the portal's People page.` }) : null));
 }
+
+// Employee view: only filled roles and names (no open seats, no hiring), published only when switched on.
+function publicNodes(){
+  const live = S.positions.filter(p => p.status !== "closed"), by = Object.fromEntries(live.map(p => [p.pos, p]));
+  const filled = live.filter(p => holders(p).length);
+  const up = p => { const seen = new Set(); let r = by[p.reports]; while (r && !seen.has(r.pos)) { seen.add(r.pos); if (holders(r).length) return r.pos; r = by[r.reports]; } return ""; };
+  return filled.map(p => ({ pos: p.pos, dept: p.dept, reports: up(p), names: holders(p).map(x => x.name) }));
+}
+function pubBox(){
+  const on = !!S.orgPub.visible, box = h("div", { class:"row noprint", style:"background:" + (on ? "#E3F4EA" : "#F7F1E6") + ";border-radius:10px;padding:10px 12px;justify-content:space-between" });
+  const when = S.orgPub.at ? " · last published " + dLong(S.orgPub.at) : "";
+  box.append(h("div", null, h("b", { text: on ? "Visible to employees" : "Hidden from employees" }), h("div", { class:"muted", text: on ? `Employees see an Organogram page with filled roles and names only. Open seats and hiring are never shown${when}.` : "Only you and HR Admin can see this chart. Switch it on when the structure is final." })),
+    h("div", { class:"row" },
+      on ? bbtn("Update employee view", async () => { await publish(true); toast("Employee organogram updated"); go("org"); }) : null,
+      bbtn(on ? "Hide from employees" : "Show to employees", async () => {
+        if (!on && !confirm("Show the organogram to all employees? They'll see filled roles and names only, not open seats.")) return;
+        await publish(!on); toast(on ? "Hidden from employees" : "Now visible to employees"); go("org"); }, on ? "" : "primary")));
+  return box;
+}
+async function publish(visible){ const d = { visible, nodes: visible ? publicNodes() : [], at: new Date().toISOString(), by: S.me }; await setDoc("config/orgchart", d); S.orgPub = d; }
 
 function viewHire(m){
   const s = seatStats();

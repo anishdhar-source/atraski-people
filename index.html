@@ -572,6 +572,17 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
 .pol-reader th{background:var(--bg,#F4F6FA);font-weight:700}
 .pol-reader .pnote{font-size:12.5px;color:var(--muted,#5C6479);border-left:3px solid var(--line,#DDE1E9);padding-left:10px}
 .pol-reader .accept{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line,#DDE1E9);padding-top:12px}
+
+.octree,.octree ul{list-style:none;margin:0;padding:0}.octree{width:max-content;min-width:100%;margin:0 auto}
+.octree ul{display:flex;justify-content:center;padding-top:18px;position:relative}
+.octree li{display:flex;flex-direction:column;align-items:center;position:relative;padding:18px 6px 0}
+.octree li::before,.octree li::after{content:"";position:absolute;top:0;right:50%;border-top:1.5px solid var(--line,#CBD0DA);width:50%;height:18px}
+.octree li::after{right:auto;left:50%;border-left:1.5px solid var(--line,#CBD0DA)}.octree li:only-child::before,.octree li:only-child::after{display:none}.octree li:only-child{padding-top:0}
+.octree li:first-child::before,.octree li:last-child::after{border:0 none}.octree li:last-child::before{border-right:1.5px solid var(--line,#CBD0DA);border-radius:0 6px 0 0}.octree li:first-child::after{border-radius:6px 0 0 0}
+.octree ul ul::before{content:"";position:absolute;top:0;left:50%;border-left:1.5px solid var(--line,#CBD0DA);height:18px}
+.octree>li{padding-top:0}.octree>li::before,.octree>li::after{display:none}
+.ocn{border:1px solid var(--line,#E2E5EC);border-top:3px solid #C9A66B;background:var(--surface,#fff);border-radius:10px;padding:8px 10px;min-width:150px;max-width:190px;text-align:center;font-size:12px}
+.ocd{color:var(--muted,#5C6479);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}.oct{font-weight:700;font-size:12.5px;line-height:1.25}.ocp{margin-top:4px}
 </style>
 <style>
 .flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
@@ -685,6 +696,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <a href="#team" data-route="team" data-icon="team" hidden>Team</a></div>
       <div class="ng"><div class="ngroup">Company</div>
         <a href="#directory" data-route="directory" data-icon="directory">People directory</a>
+        <a href="#chart" data-route="chart" data-icon="org" hidden>Organogram</a>
         <a href="#engage" data-route="engage" data-icon="team">Kudos &amp; polls</a>
         <a href="#docs" data-route="docs" data-icon="book">Policies &amp; documents</a></div>
       <div class="ng"><div class="ngroup">Payments</div>
@@ -1105,6 +1117,14 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
   </section>
 
   <!-- DIRECTORY -->
+  <!-- ORGANOGRAM (shown only when the CEO/HR Admin publishes it from the HR Admin console) -->
+  <section id="v-chart" class="stack" hidden>
+    <div class="panel stack">
+      <div class="row between"><div><span class="eyebrow">Atraski · At Buzz</span><h2>Organogram</h2></div><span class="muted" id="chartAt" style="font-size:13px"></span></div>
+      <div id="chartBox" style="overflow:auto;padding:6px 0"></div>
+    </div>
+  </section>
+
   <section id="v-directory" class="stack" hidden>
     <div class="panel stack">
       <div class="row between"><div><span class="eyebrow">Atraski · At Buzz</span><h2>People directory</h2></div>
@@ -3803,6 +3823,23 @@ function renderOrg(){
   $("#unassigned").replaceChildren(...(un.length ? [h("div", { class:"stack", style:"gap:6px" }, h("span", { class:"eyebrow", text:`No position yet (${un.length})` }), h("div", { class:"who-list", style:"display:flex;flex-wrap:wrap;gap:4px" }, ...un.map(id => h("span", { class:"chip", text: nameOf(id) }))))] : []));
 }
 
+// ---------- rendering: organogram (published snapshot: filled roles and names only) ----------
+function renderChart(){
+  const box = $("#chartBox"); if (!box || $("#v-chart").hidden) return;
+  const oc = S.orgChart || {}, nodes = (oc.visible && oc.nodes) || [];
+  $("#chartAt").textContent = oc.at ? "Updated " + dLong(ymd(new Date(oc.at))) : "";
+  if (!nodes.length) { box.replaceChildren(h("div", { class:"empty", text:"The organogram isn't available right now." })); return; }
+  const names = new Set(nodes.map(n => n.pos)), kids = {}, roots = [];
+  for (const n of nodes) { if (n.reports && names.has(n.reports) && n.reports !== n.pos) (kids[n.reports] = kids[n.reports] || []).push(n); else roots.push(n); }
+  const seen = new Set();
+  const li = n => { if (seen.has(n.pos)) return null; seen.add(n.pos);
+    return h("li", null, h("div", { class:"ocn" }, h("div", { class:"ocd", text: n.dept }), h("div", { class:"oct", text: n.pos }), h("div", { class:"ocp", text: (n.names || []).join(", ") })),
+      (kids[n.pos] || []).length ? h("ul", null, ...kids[n.pos].map(li)) : null); };
+  const tree = h("ul", { class:"octree" }, ...roots.map(li));
+  box.replaceChildren(tree);
+  requestAnimationFrame(() => { tree.style.zoom = 1; const z = Math.max(0.6, Math.min(1, (box.clientWidth || 900) / (tree.scrollWidth || 1))); tree.style.zoom = z; box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2; });
+}
+
 // ---------- rendering: policy ----------
 let draftHol = null, draftOff = [], policyDirty = false;
 function renderOff(){
@@ -5125,7 +5162,7 @@ const ICONS = {
 };
 function svgIcon(k){ const t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("fill", "none"); t.setAttribute("stroke", "currentColor"); t.setAttribute("stroke-width", "1.8"); t.setAttribute("stroke-linecap", "round"); t.setAttribute("stroke-linejoin", "round"); t.setAttribute("aria-hidden", "true"); t.innerHTML = ICONS[k] || ""; return t; }
 document.querySelectorAll("[data-icon]").forEach(el => el.prepend(svgIcon(el.dataset.icon)));
-const TITLES = { home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", freelancers:"Freelancer payouts", miscpay:"Miscellaneous payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team attendance", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
+const TITLES = { chart:"Organogram", home:"Home", inbox:"Inbox", me:"Attendance & leave", travel:"Travel", claims:"Claims", adminexp:"Admin expenses", freelancers:"Freelancer payouts", miscpay:"Miscellaneous payouts", perf:"Performance", payslips:"Payslips", onboard:"My onboarding & letters", team:"Team attendance", directory:"People directory", docs:"Policies & documents", life:"Hiring & exits", people:"Employee records", assets:"Assets", help:"Help desk", loans:"Loans & advances", engage:"Kudos & polls", reports:"Reports", org:"Structure", payrun:"Pay run", policy:"Policy settings" };
 function setShell(r){
   const t = r === "team" ? (effRole() === "admin" ? "Overview" : "My team") : r === "inbox" && !canSeeTeam() && !S.finance ? "My to-dos" : TITLES[r] || "";
   $("#tbTitle").textContent = t; document.title = `${t} · Atraski People`;
@@ -5157,6 +5194,7 @@ function route(){
   if (S.tech) { const i = allowed.indexOf("payslips"); if (i >= 0) allowed.splice(i, 1); }
   if (S.deptAdmin) for (const v of ["home", "me", "payslips", "perf", "onboard"]) { const i = allowed.indexOf(v); if (i >= 0) allowed.splice(i, 1); }   // department logins: admin pages only, no personal pages   // HR team: no employee records, structure or policy settings
   allowed.splice(allowed.indexOf("travel") + 1, 0, "claims", "loans", "help"); allowed.splice(allowed.indexOf("directory") + 1, 0, "engage");
+  if (S.orgChart && S.orgChart.visible && allowed.includes("directory")) allowed.splice(allowed.indexOf("directory") + 1, 0, "chart");
   if (canAdminExp()) allowed.push("freelancers", "miscpay", "adminexp");
   if (!S.viewAs.role && (role === "admin" || S.finance)) allowed.push("assets", "reports");
   if (mustOnboard()) allowed.splice(0, allowed.length, "onboard", "docs");
@@ -5164,7 +5202,8 @@ function route(){
   let r = (location.hash || "").slice(1);
   if (!allowed.includes(r)) r = allowed[0];
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
-  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","chart","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
+  if (r === "chart") renderChart();
   { const ac = $("#adminConsole"); if (ac) ac.hidden = !((S.owner || (S.hr && !S.tech)) && !S.viewAs.role && !mustOnboard()); }
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
@@ -5279,6 +5318,7 @@ async function init(){
     route(); renderPayrun(); renderPayslips(); renderHome(); }, () => {});
   db.doc("config/hrdrive").onSnapshot(s => { S.hrdrive = s.data() || null; renderHrDocs(); }, () => {});
   db.doc("config/kra").onSnapshot(s => { S.kra = (s.data() && s.data().sheets) || {}; renderPerf(); }, () => {});
+  db.doc("config/orgchart").onSnapshot(s => { const was = !!(S.orgChart && S.orgChart.visible); S.orgChart = s.data() || null; if (was !== !!(S.orgChart && S.orgChart.visible)) route(); else renderChart(); }, () => {});
   db.doc("config/roles").onSnapshot(s => { S.ppl = (s.data() && s.data().users) || {}; S.pplExists = s.exists; route(); refreshNames(); renderAll(); }, () => {});
   if (S.uid) {
     db.doc(`att/${S.uid}`).onSnapshot(async s => {
