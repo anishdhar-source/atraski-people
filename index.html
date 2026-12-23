@@ -162,8 +162,17 @@ const docL = new Map(), colL = new Map();
 const pending = new Set(); let flushT = null;
 function touched(path){ pending.add("d:" + path); pending.add("c:" + colOf(path)); clearTimeout(flushT); flushT = setTimeout(flush, 150); }
 function flush(){ const keys = [...pending]; pending.clear(); for (const k of keys) { const p = k.slice(2); if (k[0] === "d") emitDoc(p); else emitCol(p); } }
-function emitDoc(path){ const s = docL.get(path); if (!s || !s.size) return; fetchDoc(path).then(d => s.forEach(l => l.next(snapOf(path, d)))).catch(() => {}); }
-function emitCol(c){ const s = colL.get(c); if (!s || !s.size) return; fetchCol(c).then(rows => { const q = qsnap(rows); s.forEach(l => l.next(q)); }).catch(() => {}); }
+// Live updates: skip ones where nothing changed, and hold them while someone is typing in a field,
+// so the screen never redraws (and jumps to the top or loses text) under the person's fingers.
+const lastSig = new Map(), held = new Set();
+function typing(){ const a = document.activeElement; if (!a || a === document.body) return false; if (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "SELECT") return true; return a.tagName === "INPUT" && !["checkbox","radio","button","submit","reset","file","range","color"].includes(a.type); }
+let heldT = null;
+function releaseHeld(){ clearTimeout(heldT); heldT = setTimeout(() => { if (typing()) return; const keys = [...held]; held.clear(); for (const k of keys) { const p = k.slice(2); if (k[0] === "d") emitDoc(p); else emitCol(p); } }, 600); }
+document.addEventListener("focusout", releaseHeld, true);
+function emitDoc(path){ const s = docL.get(path); if (!s || !s.size) return; if (typing()) { held.add("d:" + path); return; }
+  fetchDoc(path).then(d => { const sig = JSON.stringify(d); if (lastSig.get("d:" + path) === sig) return; if (typing()) { held.add("d:" + path); return; } lastSig.set("d:" + path, sig); s.forEach(l => l.next(snapOf(path, d))); }).catch(() => {}); }
+function emitCol(c){ const s = colL.get(c); if (!s || !s.size) return; if (typing()) { held.add("c:" + c); return; }
+  fetchCol(c).then(rows => { const sig = JSON.stringify(rows); if (lastSig.get("c:" + c) === sig) return; if (typing()) { held.add("c:" + c); return; } lastSig.set("c:" + c, sig); const q = qsnap(rows); s.forEach(l => l.next(q)); }).catch(() => {}); }
 function listen(map, key, next, error, first){ const l = { next, error }; if (!map.has(key)) map.set(key, new Set()); map.get(key).add(l); first().then(next).catch(e => error && error(e)); return () => map.get(key) && map.get(key).delete(l); }
 function startRealtime(){
   sb.channel("docs-live").on("postgres_changes", { event: "*", schema: "public", table: "docs" }, p => { const path = (p.new && p.new.path) || (p.old && p.old.path); if (path) touched(path); }).subscribe();
