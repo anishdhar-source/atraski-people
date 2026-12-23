@@ -1367,7 +1367,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <div class="list" id="oList"></div>
       <div><span class="eyebrow">Payroll</span></div>
       <label class="f" style="max-width:420px">Per-day rate for loss of pay<select id="pPayBasis"><option value="thirty">Salary ÷ 30 (fixed 30-day month)</option><option value="working">Salary ÷ working days in the month (SOP section 4)</option><option value="calendar">Salary ÷ calendar days (Payrun Workbook)</option></select></label>
-      <label class="f" style="max-width:420px">Earnings counter on each employee's home page<select id="pEarn"><option value="amount">Show their own rupee amount earned so far</option><option value="percent">Show progress only, no rupee figures</option><option value="off">Don't show it</option></select></label>
+      <label class="f" style="max-width:420px" hidden>Earnings counter on each employee's home page<select id="pEarn"><option value="amount">Show their own rupee amount earned so far</option><option value="percent">Show progress only, no rupee figures</option><option value="off">Don't show it</option></select></label>
       <div><span class="eyebrow">Late coming</span></div>
       <div class="fgrid">
         <label class="f">Late marks per deduction<input type="number" min="1" id="pLateN"></label>
@@ -4934,6 +4934,7 @@ function earnedSoFar(){
   return { ym, basis, paid, lop, streak, pct: basis ? Math.min(100, paid / basis * 100) : 0, days: s.days.length };
 }
 function earnWidget(){
+  return null;   // salary is confidential: the "Earned this month" counter is switched off for everyone (CEO decision, Dec 2026)
   const mode = P.earnCounter || "amount";
   if (mode === "off" || S.viewAs.role || !S.uid || !S.rootExists) return null;
   if (!S.preview) loadEarn();
