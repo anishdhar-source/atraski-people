@@ -295,7 +295,7 @@ async function openAccess(){
 const drive = {
   async call(body){
     const { data } = await sb.auth.getSession(); const tok = data && data.session && data.session.access_token;
-    const fn = ["notify_req", "payslip_req", "payslip_send", "prob_rec", "my_earn", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
+    const fn = body && body.op === "cert_issue" ? "letters" : ["notify_req", "payslip_req", "payslip_send", "prob_rec", "my_earn", "letter_accept", "appraisal", "digest", "registers", "share_hr", "migrate"].includes(body && body.op) ? "drive2" : ["create_login", "set_password", "dept_login"].includes(body && body.op) ? "accounts" : "drive";
     const r = await fetch(SB_URL + "/functions/v1/" + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY, ...(tok ? { Authorization: "Bearer " + tok } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || ("The server answered " + r.status));
@@ -928,6 +928,23 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
     <div class="panel stack"><div><span class="eyebrow">People who joined before Atraski People</span><h2>Appointment letters for the current team</h2></div>
       <p class="muted" style="margin:0;font-size:13px;max-width:90ch">Issue each person's appointment, internship or traineeship letter from their records (position, joining date, manager, office and salary). They read and accept it in the app, and the signed copy goes to their Drive folder.</p>
       <div class="list" id="lfStaff"></div></div>
+    <div class="panel stack" id="lfLetterPanel"><div><span class="eyebrow">CEO and HR Admin · PDF saved to the employee's Drive folder and emailed to them</span><h2>Issue a letter or certificate</h2></div>
+      <div class="fgrid">
+        <label class="f">Employee<select id="ltEmp"></select></label>
+        <label class="f">Letter<select id="ltWhat"><option value="SAL">Salary / employment certificate</option><option value="NOC">No Objection Certificate (NOC)</option><option value="WRN">Warning letter</option><option value="ICC">Internship completion certificate</option></select></label>
+        <label class="f" data-lt="SAL NOC">Purpose<input id="ltPurpose" placeholder="e.g. a home loan application"></label>
+        <label class="f" data-lt="NOC">Addressed to (optional)<input id="ltTo" placeholder="e.g. The Passport Officer, Delhi"></label>
+        <label class="f" data-lt="SAL" style="align-self:end"><span class="row" style="gap:8px"><input type="checkbox" id="ltShowSal" style="width:auto"> Show salary (CEO only)</span></label>
+        <label class="f" data-lt="WRN">Subject<input id="ltSubject" placeholder="e.g. Repeated late arrival in December"></label>
+        <label class="f" data-lt="WRN">Reply by<input type="date" id="ltRespond"></label>
+        <label class="f" data-lt="ICC">Internship from<input type="date" id="ltFrom"></label>
+        <label class="f" data-lt="ICC">Internship to<input type="date" id="ltTo2"></label>
+      </div>
+      <label class="f" data-lt="WRN">What happened<textarea id="ltDetails" rows="3" placeholder="Dates and facts, e.g. Late on 3, 9, 15 and 18 December after two verbal reminders."></textarea></label>
+      <label class="f" data-lt="WRN">What you expect from now on<textarea id="ltExpect" rows="2" placeholder="e.g. Punch in by 11:00 AM every working day."></textarea></label>
+      <label class="f" data-lt="ICC">Remarks on the internship (optional)<textarea id="ltNote" rows="2" placeholder="Leave empty for the standard wording."></textarea></label>
+      <div class="row"><button class="btn primary" id="ltIssue" type="button">Issue and email</button><span class="muted" id="ltMsg" style="font-size:13px"></span></div>
+    </div>
     <div class="panel stack" id="arcPanel" hidden>
       <div class="row between"><div><span class="eyebrow">CEO and HR only · records from before Atraski People</span><h2>Past exits &amp; old settlements</h2></div><div class="row" id="arcPills"></div></div>
       <p class="muted" style="margin:0;font-size:13px;max-width:90ch">Carried over from the old FNF Tracker and the HR team's Employee Directory, so the old sheets are no longer needed. Every new exit runs through the Exits section above; this list only keeps history and the settlements still owed.</p>
@@ -2979,7 +2996,7 @@ function exitCard(id, ex){
   if (canCirculate() && ex.stage === "nodues") card.append(fnfEditor(id, ex));
   if (canCirculate() && ex.stage === "fnf") { const d = h("input", { type:"date", value: S.today });
     card.append(h("div", { class:"lrow" }, h("span", { class:"meta", text:`F&F ${ex.fnf.ref}: net ${inr(ex.fnf.net)} · pay between ${dLong(ex.fnf.due)} and ${dLong(addDays(ex.lwd, 60))} (45–60 days after the last day)${S.today > addDays(ex.lwd, 60) ? " · OVERDUE" : ""}` }), ex.fnf.url ? h("a", { class:"btn sm", href: ex.fnf.url, target:"_blank", rel:"noopener", text:"Statement PDF" }) : null, h("span", { class:"meta", text:"Paid on" }), d,
-      busyBtn(key + "p", "Mark paid · issue letters · close access", () => { if (confirm("This issues the relieving letter and experience certificate, emails them, and closes their app access.")) srv({ op:"fnf_paid", uid:id, paidOn: d.value }, "Relieving letter and experience certificate sent. Access closed.", key + "p"); }, "primary"))); }
+      busyBtn(key + "p", "Mark paid · issue letters · close access", () => { if (confirm("This issues the relieving letter and experience certificate, emails them, and closes their app access.")) srv({ op:"fnf_paid", uid:id, paidOn: d.value }, "Relieving letter and experience certificate sent. Access closed.", key + "p").then(r => { if (r && person(id).etype === "intern") srv({ op:"cert_issue", uid:id, what:"ICC", from: joinOf(id) || "", to: (S.exits[id] && S.exits[id].lwd) || "" }, "Internship completion certificate also issued"); }); }, "primary"))); }
   if (ex.stage === "closed" && canCirculate()) card.append(h("div", { class:"lrow" }, ...[["Resignation ack", ex.ackUrl], ["No Dues", ex.ndc && ex.ndc.url], ["F&F", ex.fnf && ex.fnf.url], ["Relieving letter", ex.relieving && ex.relieving.url], ["Experience certificate", ex.experience && ex.experience.url]].filter(x => x[1]).map(([t, u]) => h("a", { class:"btn sm", href:u, target:"_blank", rel:"noopener", text:t }))));
   return card;
 }
@@ -3042,9 +3059,41 @@ function renderArchive(force){
     return h("div", { class:"item" }, h("div", { style:"flex:1;min-width:0" }, h("div", { style:"font-weight:600", text:m.name }), h("div", { class:"meta", text: "→ Atraski People / " + m.path.join(" / ") + (st ? ` · ${st.copied} copied${st.skipped ? `, ${st.skipped} already there` : ""}${st.done ? " · complete" : st.busy ? " · copying…" : ""}${st.err ? " · stopped: " + st.err : ""}` : "") })),
       h("button", { class:"btn sm" + (st && st.done ? "" : " primary"), type:"button", disabled: !!(st && st.busy), onclick: () => runMigration(m), text: st && st.done ? "Copy again" : st && st.copied ? "Continue" : "Copy now" })); }));
 }
+// ---------- letters and certificates on request (salary/employment, NOC, warning, internship) ----------
+function ltSync(){
+  const w = $("#ltWhat").value;
+  document.querySelectorAll("#lfLetterPanel [data-lt]").forEach(el => { el.hidden = !el.dataset.lt.split(" ").includes(w); });
+  const id = $("#ltEmp").value, p = id ? person(id) : {};
+  if (w === "ICC") { if (!$("#ltFrom").value && joinOf(id)) $("#ltFrom").value = joinOf(id); if (!$("#ltTo2").value) $("#ltTo2").value = S.today; }
+  $("#ltMsg").textContent = w === "ICC" && id && p.etype !== "intern" ? "Only for interns. An intern also gets this automatically when they leave." : "";
+}
+function ltFill(){
+  const sel = $("#ltEmp"), cur = sel.value;
+  const ids = teamIds().filter(id => !person(id).exited).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  sel.replaceChildren(h("option", { value:"", text:"Choose…" }), ...ids.map(id => h("option", { value:id, text: nameOf(id) + (person(id).code ? ` (${person(id).code})` : "") })));
+  sel.value = cur;
+}
+function ltInit(){
+  if (!$("#ltEmp") || $("#ltEmp").dataset.ok) return; $("#ltEmp").dataset.ok = "1";
+  $("#ltEmp").onfocus = ltFill; $("#ltEmp").onchange = ltSync; $("#ltWhat").onchange = ltSync;
+  $("#ltIssue").onclick = async () => {
+    const uid = $("#ltEmp").value, what = $("#ltWhat").value; if (!uid) { toast("Choose the employee."); return; }
+    const body = { op:"cert_issue", uid, what, purpose: $("#ltPurpose").value.trim(), to: what === "NOC" ? $("#ltTo").value.trim() : undefined, showSalary: $("#ltShowSal").checked,
+      subject: $("#ltSubject").value.trim(), respondBy: $("#ltRespond").value, details: $("#ltDetails").value.trim(), expect: $("#ltExpect").value.trim(),
+      from: $("#ltFrom").value, to2: undefined, note: $("#ltNote").value.trim() };
+    if (what === "ICC") body.to = $("#ltTo2").value;
+    if (what === "SAL" && body.showSalary && !S.owner) { toast("Only the CEO can issue a certificate that shows salary."); return; }
+    if (what === "WRN" && !confirm(`Issue a formal warning letter to ${nameOf(uid)}? It is emailed to them and kept in their file.`)) return;
+    $("#ltIssue").disabled = true; $("#ltMsg").textContent = "Creating the PDF…";
+    const r = await srv(body, r => `${nameOf(uid)}: letter ${r && r.letter ? r.letter.ref : ""} issued and emailed`);
+    $("#ltIssue").disabled = false; $("#ltMsg").textContent = r && r.letter ? `Issued ${r.letter.ref}.` : "";
+    if (r && r.letter) { ["#ltPurpose","#ltTo","#ltSubject","#ltDetails","#ltExpect","#ltNote","#ltRespond"].forEach(q => { $(q).value = ""; }); window.open(r.letter.url, "_blank", "noopener"); }
+  };
+  ltFill(); ltSync();
+}
 function renderLife(){
   const v = $("#v-life"); if (!v || v.hidden || !canCirculate()) return;
-  renderArchive();
+  renderArchive(); ltInit();
   if (v.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   fillLifeForm(); refreshAccounts();
   $("#lfDrivePill").className = "pill " + (S.drvAdmin && S.drvAdmin.url ? "c-approved" : "c-pending"); $("#lfDrivePill").textContent = S.drvAdmin && S.drvAdmin.url ? "Drive connected" : "Connect Drive in Policy settings";
