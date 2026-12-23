@@ -5157,7 +5157,7 @@ function route(){
   { const ac = $("#adminConsole"); if (ac) ac.hidden = !((S.owner || (S.hr && !S.tech)) && !S.viewAs.role && !mustOnboard()); }
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
-  window.scrollTo({ top: 0 }); setShell(r); renderTopbar();
+  if (r !== S.curRoute) window.scrollTo({ top: 0 }); S.curRoute = r; setShell(r); renderTopbar();
   if (r === "team") loadReport();
   if (r === "travel") renderTravel();
   if (r === "claims") renderClaims();
@@ -5288,8 +5288,8 @@ async function init(){
     if (S.owner || (S.hr && !S.tech)) db.collection("payreq").onSnapshot(qs => { S.payReqs = {}; for (const d of qs.docs) S.payReqs[d.id] = d.data(); renderPayslipsPage(); renderInbox(); navBadges(); }, () => {});
     if (canCirculate()) db.collection("hrdocs").onSnapshot(qs => { S.hrdocs = {}; for (const d of qs.docs) S.hrdocs[d.id] = d.data(); S.myDocs = S.hrdocs[S.uid] || null; renderHrDocs(); renderMyDocs(); renderPeople(); }, () => {});
     else db.doc(`hrdocs/${S.uid}`).onSnapshot(s => { S.myDocs = s.data() || null; renderMyDocs(); }, () => {});
-    if (canCirculate()) db.collection("onboard").onSnapshot(qs => { const was = mustOnboard(); S.onb = {}; for (const d of qs.docs) S.onb[d.id] = d.data(); S.onbLoaded = true; if (was !== mustOnboard() || mustOnboard()) route(); renderHrDocs(); renderPeople(); renderOnboard(); renderInbox(); navBadges(); }, () => {});
-    else db.doc(`onboard/${S.uid}`).onSnapshot(s => { const was = mustOnboard(); S.myOnb = s.data() || null; S.onbLoaded = true; if (was !== mustOnboard() || mustOnboard()) route(); renderOnboard(); renderHome(); navBadges(); }, () => {});
+    if (canCirculate()) db.collection("onboard").onSnapshot(qs => { const was = mustOnboard(); S.onb = {}; for (const d of qs.docs) S.onb[d.id] = d.data(); S.onbLoaded = true; if (was !== mustOnboard()) route(); renderHrDocs(); renderPeople(); renderOnboard(); renderInbox(); navBadges(); }, () => {});
+    else db.doc(`onboard/${S.uid}`).onSnapshot(s => { const was = mustOnboard(); S.myOnb = s.data() || null; S.onbLoaded = true; if (was !== mustOnboard()) route(); renderOnboard(); renderHome(); navBadges(); }, () => {});
     subCur();
   }
   if (S.admin || S.finance) db.collection("finance").onSnapshot(qs => { S.finDec = {}; for (const d of qs.docs) S.finDec[d.id] = d.data(); renderAll(); }, () => {});
