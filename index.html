@@ -2868,7 +2868,8 @@ function exitOf(id){ return id === S.uid && !canCirculate() && !S.admin && !S.fi
 const finalInFnf = (id, ym) => { const ex = S.exits[id]; return !!(ex && ex.stage !== "withdrawn" && ex.lwd && ymOf(ex.lwd) <= ym); };
 // Pay run: current staff, plus anyone who left during or after this pay month (paid up to their last day from attendance), except
 // where the exit workflow's F&F settles that month.
-const payIds = () => Object.keys(S.team).filter(id => { const p = S.ppl[id]; if (p && p.shared) return false; if (p && p.exited && !(p.exitedOn && ymOf(p.exitedOn) >= S.prYM)) return false; return !finalInFnf(id, S.prYM); })
+const payIds = () => Object.keys(S.team).filter(id => { const p = S.ppl[id]; if (p && (p.shared || p.unpaid)) return false;   // unpaid interns are not in the pay run
+ if (p && p.exited && !(p.exitedOn && ymOf(p.exitedOn) >= S.prYM)) return false; return !finalInFnf(id, S.prYM); })
   .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
 const REC_TXT = { confirm:"Confirm", extend:"Extend probation", end:"Not confirm" };
 function probRecOf(id){ const r = (S.probRec || {})[id], end = probEndOfP(id); return r && r.rec && end && r.forEnd === end ? r : null; }
