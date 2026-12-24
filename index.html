@@ -1726,6 +1726,9 @@ const pad = n => String(n).padStart(2, "0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parseD = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
 const addDays = (ds, n) => { const d = parseD(ds); d.setDate(d.getDate() + n); return ymd(d); };
+// Internship / traineeship end: an explicit end date wins; otherwise joining date + length in months, less one day.
+const termEndOf = id => { const p = (S.ppl && S.ppl[id]) || {}; if (!["intern","trainee"].includes(p.etype)) return null; if (p.endOn) return p.endOn;
+  const j = p.join, n = Number(p.tenure) || (p.etype === "intern" ? 6 : 0); if (!j || !n) return null; const d = parseD(j); d.setMonth(d.getMonth() + n); d.setDate(d.getDate() - 1); return ymd(d); };
 const ymOf = s => s.slice(0, 7);
 const todayStr = () => ymd(new Date());
 const daysIn = ym => { const [y,m] = ym.split("-").map(Number); return new Date(y, m, 0).getDate(); };
@@ -2266,7 +2269,7 @@ function renderReqs(){
   // profile
   const p = person(S.uid), pi = posInfo(p.pos), mg = mgrOf(S.uid), pe = probEndOf(S.uid), wb = wfhBlock(S.uid, S.today);
   const kv = [["Employee code", p.code || "—"],["Company", companyOf(S.uid)],["Department", p.dept || (pi && pi.dept) || "—"],["Position", p.pos || "Not set yet"],
-    ["Type", ETYPE[etypeOf(S.uid)] + (etypeOf(S.uid) === "intern" ? ` (${Number(p.tenure) === 3 ? 3 : 6}-month)` : "")],["Band", pi ? pi.band : "—"],
+    ["Type", ETYPE[etypeOf(S.uid)] + (["intern","trainee"].includes(etypeOf(S.uid)) && (Number(p.tenure) || etypeOf(S.uid) === "intern") ? ` (${Number(p.tenure) || 6}-month${termEndOf(S.uid) ? ", until " + dLong(termEndOf(S.uid)) : ""})` : "")],["Band", pi ? pi.band : "—"],
     ["Joined", joinOf(S.uid) ? dLong(joinOf(S.uid)) : "—"],["Probation", pe ? (pe >= S.today ? `until ${dLong(pe)}` : `completed ${dLong(pe)}`) : "—"],
     ["Reports to", mg ? nameOf(mg) : "No manager set (admins approve)"],["WFH", wb || `${P.wfhPerMonth} day a month${isConfirmed(S.uid) ? `, or combine up to ${P.wfhPerQuarter} a quarter` : ""}`]];
   $("#myProfile").replaceChildren(...kv.flatMap(([k, v]) => [h("dt", { text:k }), h("dd", { text:v })]));
@@ -2649,7 +2652,9 @@ function renderPeople(){
       h("td", null, sel("Department", p.dept, [["", "Not set"], ...DEPTS.map(d => [d, d])], v => save({ dept: v || null, pos: null }))),
       h("td", null, sel("Position", p.pos, posOpts, v => { const pi = posInfo(v); save(pi ? { pos: v, dept: pi.dept, etype: pi.etype } : { pos: null }); }, { style:"max-width:220px" })),
       h("td", null, sel("Type", et, Object.entries(ETYPE), v => save({ etype: v })),
-        et === "intern" ? sel("Internship length", Number(p.tenure) === 3 ? 3 : 6, [[3, "3-month"], [6, "6-month"]], v => save({ tenure: Number(v) }), { style:"margin-top:4px" }) : null),
+        et === "intern" ? sel("Internship length", Number(p.tenure) === 3 ? 3 : 6, [[3, "3-month"], [6, "6-month"]], v => save({ tenure: Number(v), endOn: null }), { style:"margin-top:4px" })
+        : et === "trainee" ? sel("Traineeship length", Number(p.tenure) || "", [["", "Not set"], [3, "3-month"], [4, "4-month"], [6, "6-month"]], v => save({ tenure: Number(v) || null, endOn: null }), { style:"margin-top:4px" }) : null,
+        termEndOf(id) ? h("div", { class:"meta", style:"margin-top:2px", text:`Ends ${dLong(termEndOf(id))}` }) : null),
       h("td", null, inp("Joining date", p.join || joinOf(id), "date", v => save({ join: v || null }))),
       h("td", null, inp("Birthday (DD-MM)", p.dob ? p.dob.slice(3) + "-" + p.dob.slice(0, 2) : "", "text", v => { const m = v.trim().match(/^(\d{1,2})[-\/.](\d{1,2})$/); if (!v.trim()) save({ dob: null }); else if (m && +m[1] <= 31 && +m[2] <= 12) save({ dob: pad(+m[2]) + "-" + pad(+m[1]) }); else toast("Use day-month, like 14-08."); }, { placeholder:"DD-MM", style:"width:70px" })),
       h("td", null, isMe && S.owner ? h("span", { class:"pill rolepill", text:"CEO" }) : sel("Role", role === "manager" ? "manager" : "employee", [["employee","Employee"],["manager","Manager"]], v => save({ role: v }))),   // HR and Finance work happens in the HR Admin / Finance Admin logins, never on a personal profile
@@ -4863,6 +4868,9 @@ function lifeItems(){
   const candMails = new Set(Object.values(S.cands).map(c => String(c.email).toLowerCase()));
   for (const a of S.accList.filter(a => a.role === "pending" && !candMails.has(a.email.toLowerCase()) && !(person(a.id).exited)))
     items.push({ cat:"life", id: a.id, at: a.created ? Date.parse(a.created) : now, title:`New sign-up: ${a.name || a.email}`, sub:`${a.email} is waiting for access. If they're current staff, give access, then link them to their pre-filled record in People.`, acts:[["Give access", () => acc && acc.open(), "good"], ["Link in People", () => { location.hash = "#people"; }]] });
+  for (const id of teamIds()) { const te = termEndOf(id), p = S.ppl[id] || {}; if (!te || te > addDays(S.today, 30) || (S.exits[id] && S.exits[id].stage !== "withdrawn")) continue;
+    const kind = p.etype === "trainee" ? "Traineeship" : "Internship";
+    items.push({ cat:"life", id, at: Date.parse(te), title:`${kind} ${te < S.today ? "ended " + dLabel(te) + " · decide now" : "ends " + dLabel(te)}`, sub:`Offer a full-time role, extend in writing, or close it with the completion certificate. Change the end date on Employee records.`, acts:[["Open", () => editPerson(id), "good"]] }); }
   for (const id of teamIds()) { const end = probEndOfP(id); if (end && end <= addDays(S.today, 30) && !(S.exits[id] && S.exits[id].stage !== "withdrawn")) items.push({ cat:"life", id, at: Date.parse(end), title:`Probation review ${end < S.today ? "overdue" : "due " + dLabel(end)}`, sub:`${probRecText(id)}. Confirm, extend once, or end (ATR-HR-01).`, acts:[["Open", () => { location.hash = "#life"; }, "good"]] }); }
   for (const [uid, d] of Object.entries(S.tickets)) for (const [tid, t] of Object.entries((d && d.items) || {})) if (t.status === "open" && uid !== S.uid)
     items.push({ cat:"life", id: uid, at: t.upd || t.at, title:`Help desk: ${t.subject}`, sub:`${t.cat} · ${(t.thread || []).slice(-1)[0] ? (t.thread.slice(-1)[0].text || "").slice(0, 90) : ""}`, acts:[["Answer", () => { location.hash = "#help"; }, "good"]] });
