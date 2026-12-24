@@ -15,7 +15,7 @@ export function split(gross: number, b?: { basic?: number; hra?: number }) {
   const basic = Math.round(b && b.basic ? b.basic : g * 0.5), hra = Math.round(b && b.hra ? b.hra : g * 0.2);
   return { gross: g, basic, hra, special: Math.max(0, g - basic - hra) };
 }
-const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India${s.email ? "\n" + s.email : ""}` }];
+const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India` }];
 const head = (ref: string, date: string): Block => ({ t: "p", text: `Date: ${dmy(date)}\nRef No: ${ref}` });
 const where = (p: Person) => `${p.role}${p.dept ? " in " + p.dept : ""}`;
 

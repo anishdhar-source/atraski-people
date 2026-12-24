@@ -41,7 +41,7 @@ export type Person = { name: string; email?: string; phone?: string; address?: s
   ctc?: number; basic?: number; hra?: number; cycle?: string };
 export type Signer = { name: string; title: string; email?: string };
 
-const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India${s.email ? "\n" + s.email : ""}` }];
+const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India` }];
 
 export function letterLOI(p: Person, s: Signer, o: { ref: string; date: string; acceptBy: string; docsDays?: number }): Letter {
   return { kind: "LOI", title: KIND_NAME.LOI, blocks: [
