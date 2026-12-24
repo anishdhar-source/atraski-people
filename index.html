@@ -1967,7 +1967,7 @@ function entitlementAt(id, today){
     if (!elFrom || elFrom <= today) out.el = Math.min(V4.el, mCred(!elFrom || elFrom < ys ? ys : elFrom, today) * V4.el / 12) + Math.min(Number(p.elCarry) || 0, Number(P.elCarryMax));
     return out;
   }
-  if (et === "intern") { const tot = Number(p.tenure) === 3 ? Number(P.internCL3) : Number(P.internCL6); return { cl: Math.min(tot, j ? mCred(j, today) : tot), bereavement: ber }; }
+  if (et === "intern") { const tot = Number(p.tenure) && Number(p.tenure) <= 3 ? Number(P.internCL3) : Number(P.internCL6); return { cl: Math.min(tot, j ? mCred(j, today) : tot), bereavement: ber }; }
   const start = j && j > ys ? j : ys, credit = Math.min(Number(P.quota.cl), mCred(start, today));   // 1 day a month
   if (et === "trainee") return { cl: credit, bereavement: ber };
   if (isProvisional(id)) return { cl: Math.min(Number(P.provCL), mCred(j, today)), bereavement: ber };
@@ -2652,7 +2652,7 @@ function renderPeople(){
       h("td", null, sel("Department", p.dept, [["", "Not set"], ...DEPTS.map(d => [d, d])], v => save({ dept: v || null, pos: null }))),
       h("td", null, sel("Position", p.pos, posOpts, v => { const pi = posInfo(v); save(pi ? { pos: v, dept: pi.dept, etype: pi.etype } : { pos: null }); }, { style:"max-width:220px" })),
       h("td", null, sel("Type", et, Object.entries(ETYPE), v => save({ etype: v })),
-        et === "intern" ? sel("Internship length", Number(p.tenure) === 3 ? 3 : 6, [[3, "3-month"], [6, "6-month"]], v => save({ tenure: Number(v), endOn: null }), { style:"margin-top:4px" })
+        et === "intern" ? sel("Internship length", [2, 3].includes(Number(p.tenure)) ? Number(p.tenure) : 6, [[2, "2-month"], [3, "3-month"], [6, "6-month"]], v => save({ tenure: Number(v), endOn: null }), { style:"margin-top:4px" })
         : et === "trainee" ? sel("Traineeship length", Number(p.tenure) || "", [["", "Not set"], [3, "3-month"], [4, "4-month"], [6, "6-month"]], v => save({ tenure: Number(v) || null, endOn: null }), { style:"margin-top:4px" }) : null,
         termEndOf(id) ? h("div", { class:"meta", style:"margin-top:2px", text:`Ends ${dLong(termEndOf(id))}` }) : null),
       h("td", null, inp("Joining date", p.join || joinOf(id), "date", v => save({ join: v || null }))),
