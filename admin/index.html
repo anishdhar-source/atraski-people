@@ -66,7 +66,7 @@ td input,td select{width:100%}textarea{width:100%;min-height:70px}
 <header>
   <div class="mark">HR</div><div><b>HR Admin</b><div style="font-size:11px">Atraski · At Buzz</div></div>
   <nav id="nav">
-    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button>
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button><button data-v="sig">Requests</button>
   </nav>
   <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
 </header>
@@ -104,8 +104,8 @@ async function call(body){
   const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j;
 }
 async function loadAll(){
-  const [pos, roles, bands, policy, cands, life, oc] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart")]);
-  S.orgPub = oc || { visible:false };
+  const [pos, roles, bands, policy, cands, life, oc, preq] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart"), listDocs("payreq")]);
+  S.orgPub = oc || { visible:false }; S.payreq = preq.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
 }
@@ -118,7 +118,7 @@ function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disable
 function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
 
 // ---------- views ----------
-const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister };
+const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister, sig: viewSignals };
 function go(v){ S.view = v; location.hash = v; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); const m = $("#main"); m.replaceChildren(); try { VIEWS[v](m); } catch (e) { m.append(h("div", { class:"panel", text:"Couldn't show this page: " + e.message })); } }
 
 function seatStats(){
@@ -313,6 +313,25 @@ function viewRegister(m){
   m.append(h("div", { class:"panel" }, h("div", { class:"row between" }, h("div", null, h("div", { class:"eyebrow", text:"Letters register" }), h("h2", { text:`Every letter issued (${L.length})` })), h("div", { class:"row" }, q, h("button", { class:"btn", onclick: csv, text:"Download CSV" }))),
     h("div", { style:"overflow:auto" }, h("table", null, h("thead", null, h("tr", null, ...["Reference","Letter","Person","Issued","Status",""].map(t => h("th", { text:t })))), tb))));
   draw();
+}
+
+// Private view: who asked for payslips or certificates. A reason to check in, not proof anyone is leaving.
+function viewSignals(m){
+  const since = Date.now() - 90 * 864e5, by = {};
+  const add = (uid, x) => { (by[uid] = by[uid] || []).push(x); };
+  for (const d of S.payreq || []) for (const q of Object.values(d.items || {})) if (q && q.at >= since) add(d.uid, { at: q.at, what: "Payslip · " + (q.ym ? new Date(q.ym + "-01T00:00:00").toLocaleDateString("en-IN", { month:"short", year:"numeric" }) : ""), note: q.note || "", kind:"PAY" });
+  const LBL = { SAL:"Salary certificate", EMP:"Employment certificate", NOC:"NOC", EXP:"Experience letter", REL:"Relieving letter" };
+  for (const l of S.life) for (const x of (l.letters || [])) { const at = x.issuedAt ? new Date(x.issuedAt).getTime() : 0; if (at >= since && LBL[x.kind]) add(l.uid, { at, what: LBL[x.kind], note: "", kind: x.kind }); }
+  const rows = Object.entries(by).map(([uid, xs]) => { xs.sort((a, b) => b.at - a.at); const pays = xs.filter(x => x.kind === "PAY");
+    const burst = pays.some(p => pays.filter(q => Math.abs(q.at - p.at) <= 7 * 864e5).length >= 3), certs = xs.some(x => ["SAL","EMP","NOC"].includes(x.kind));
+    const lvl = burst && certs ? 2 : burst || certs || pays.length >= 3 ? 1 : 0; return { uid, name: (S.ppl[uid] || {}).name || uid, xs, lvl, burst, certs }; }).sort((a, b) => b.lvl - a.lvl || b.xs[0].at - a.xs[0].at);
+  const tag = r => r.lvl === 2 ? h("span", { class:"pill bad", text:"Check in soon" }) : r.lvl === 1 ? h("span", { class:"pill warn", text:"Worth a chat" }) : h("span", { class:"pill", text:"Routine" });
+  m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Private · CEO and HR Admin only" }), h("h2", { text:"Who asked for payslips or certificates (last 90 days)" })),
+    h("p", { class:"muted", style:"margin:0", text:"Payslips are needed for loans, rent, visas and tax as well, so treat this as a reason for a friendly check-in, never as proof. \"Worth a chat\": payslips for 3 or more months asked within a week, or a salary certificate / NOC. \"Check in soon\": both." }),
+    rows.length ? h("table", null, h("thead", null, h("tr", null, ...["Person","Signal","What they asked for","Last asked"].map(t => h("th", { text:t })))),
+      h("tbody", null, ...rows.map(r => h("tr", null, h("td", null, h("b", { text:r.name })), h("td", null, tag(r)),
+        h("td", null, h("ul", { style:"margin:0;padding-left:16px" }, ...r.xs.slice(0, 8).map(x => h("li", { text: `${x.what}${x.note ? " — " + x.note : ""} · ${dLong(x.at)}` })))), h("td", { text: dLong(r.xs[0].at) })))))
+    : h("p", { class:"muted", text:"No requests in the last 90 days." })));
 }
 
 // ---------- boot ----------
