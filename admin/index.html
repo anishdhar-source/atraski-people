@@ -34,6 +34,12 @@ td input,td select{width:100%}textarea{width:100%;min-height:70px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}label.f{display:grid;gap:4px;font-size:12px;color:var(--muted);font-weight:600}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#15171D;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw}
 #gate{min-height:100vh;display:grid;place-items:center;padding:24px}#gate .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:32px;width:100%;max-width:400px;display:grid;gap:12px}
+/* recruitment */
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:var(--muted)}
+.chip[aria-pressed=true]{background:#15171D;color:#fff;border-color:#15171D}.chip b{margin-left:4px}
+.rectbl td{vertical-align:top}.rectbl select{min-width:120px}.rectbl .nm{font-weight:700}.rectbl .sub{color:var(--muted);font-size:12px}
+.funnel td.n{text-align:center;font-variant-numeric:tabular-nums}.funnel td.z{color:#C4C8D2}.funnel tr{cursor:pointer}
+details.add summary{cursor:pointer;font-weight:700}
 /* organogram */
 .org{overflow:auto;padding:10px 0}.org>.tree{width:max-content;margin:0 auto;min-width:100%}
 .postbl{min-width:1480px}.postbl td:nth-child(1) input{min-width:230px}.postbl td:nth-child(2) input{min-width:160px}.postbl select{min-width:105px}.postbl td:nth-child(6) select{min-width:200px}.postbl td:nth-child(10){min-width:150px}.tree,.tree ul{list-style:none;margin:0;padding:0}
@@ -66,7 +72,7 @@ td input,td select{width:100%}textarea{width:100%;min-height:70px}
 <header>
   <div class="mark">CEO</div><div><b>CEO Console</b><div style="font-size:11px">Atraski · At Buzz</div></div>
   <nav id="nav">
-    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button><button data-v="sig">Requests</button>
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="rec">Recruitment</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button><button data-v="sig">Requests</button>
   </nav>
   <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
 </header>
@@ -105,6 +111,7 @@ async function call(body){
 }
 async function loadAll(){
   const [pos, roles, bands, policy, cands, life, oc, preq] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart"), listDocs("payreq")]);
+  S.rec = (await listDocs("hradmin/rec")).map(d => ({ id: d.path.split("/")[2], ...d.data }));
   S.orgPub = oc || { visible:false }; S.payreq = preq.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
@@ -118,7 +125,7 @@ function busy(btn, fn){ return async e => { e && e.preventDefault(); btn.disable
 function bbtn(text, fn, cls){ const b = h("button", { class:"btn " + (cls || ""), type:"button", text }); b.onclick = busy(b, fn); return b; }
 
 // ---------- views ----------
-const VIEWS = { dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister, sig: viewSignals };
+const VIEWS = { rec: viewRec, dash: viewDash, pos: viewPositions, org: viewOrg, hire: viewHire, letters: viewLetters, reg: viewRegister, sig: viewSignals };
 function go(v){ S.view = v; location.hash = v; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); const m = $("#main"); m.replaceChildren(); try { VIEWS[v](m); } catch (e) { m.append(h("div", { class:"panel", text:"Couldn't show this page: " + e.message })); } }
 
 function seatStats(){
@@ -240,6 +247,7 @@ function viewHire(m){
     prob: h("select", null, ...PROBS.map(([v, t]) => h("option", { value:String(v), text:t }))),
     seats: h("input", { type:"number", min:"1", max:"50", placeholder:"Seats" }) };
   const info = h("div", { class:"muted" });
+  const pre = S.prefill; S.prefill = null;
   const etOf = v => v === "intern" || v === "trainee" ? v : "employee";
   const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (f.tenure.parentNode) f.tenure.parentNode.hidden = emp; if (f.prob.parentNode) f.prob.parentNode.hidden = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
   f.etype.onchange = syncType;
@@ -259,6 +267,7 @@ function viewHire(m){
     const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: etOf(f.etype.value), tenure: Number(f.tenure.value), base: f.base.value, manager: mgr.id, ctc, join: f.join.value, appUrl: APP });
     if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) { const et = etOf(f.etype.value); await setDoc("cand/" + r.cid, { ...cd, etype: et, level: LEVELS.find(x => x[0] === f.etype.value)[1], probMonths: et === "employee" ? Number(f.prob.value) : 0, tenure: et === "employee" ? null : Number(f.tenure.value) }); } }
     out.replaceChildren(r.emailed ? "Invite emailed with their private link. " : "Candidate added. Email isn't connected: send them this link. ", r.link ? h("a", { href:r.link, target:"_blank", rel:"noopener", text:"Their link" }) : "");
+    if (S.inviteFrom && r.cid) { const rc = await getDoc("hradmin/rec/" + S.inviteFrom); if (rc) await setDoc("hradmin/rec/" + S.inviteFrom, { ...rc, stage:"invited", invitedCid: r.cid, updatedAt: Date.now(), history: [...(rc.history || []), { at: Date.now(), by: S.me, stage:"invited" }] }); S.inviteFrom = null; }
     f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; await loadAll(); drawList();
   }, "primary");
   const list = h("div");
@@ -282,6 +291,101 @@ function viewHire(m){
       h("div", { class:"row" }, go2), out),
     h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
   drawList(); syncType();
+  if (pre) { if (posByName(pre.pos)) { f.pos.value = pre.pos; f.pos.onchange(); } f.name.value = pre.name || ""; f.email.value = pre.email || ""; f.phone.value = pre.phone || ""; if (pre.ctc) f.ctc.value = String(pre.ctc);
+    out.textContent = `Filled in from the recruitment tracker: ${pre.name}. Check the terms, then press Invite candidate.`; S.inviteFrom = pre.recId; }
+}
+// ---------- recruitment tracker (CEO and HR Admin only) ----------
+const RSTAGES = [["applied","Applied"],["screened","Screened"],["int1","Interview 1"],["int2","Interview 2"],["selected","Selected"],["invited","Invited"],["joined","Joined"],["hold","On hold"],["rejected","Rejected"]];
+const RACTIVE = ["applied","screened","int1","int2","selected"];
+const RSOURCES = ["LinkedIn","Naukri","Indeed","Internshala","Instagram","Referral","Walk-in","Website","Other"];
+const rStage = r => { if (r.invitedCid) { const c = S.cands.find(x => x.cid === r.invitedCid); if (c && c.stage === "joined") return "joined"; if (c && c.stage === "declined") return "rejected"; } return r.stage || "applied"; };
+const rLabel = k => (RSTAGES.find(x => x[0] === k) || [k, k])[1];
+const rPill = k => ({ selected:"ok", invited:"brass", joined:"ok", rejected:"bad", hold:"warn" })[k] || "";
+async function saveRec(r){ const { id, ...d } = r; d.updatedAt = Date.now(); await setDoc("hradmin/rec/" + id, d); const i = S.rec.findIndex(x => x.id === id); if (i >= 0) S.rec[i] = { id, ...d }; else S.rec.push({ id, ...d }); }
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function viewRec(m){
+  const F = S.recF || (S.recF = { pos:"", stage:"active", q:"" });
+  const all = S.rec || [], openPos = S.positions.filter(p => p.status !== "closed"), seat = seatStats();
+  const weekAgo = Date.now() - 7 * 864e5, monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const cnt = k => all.filter(r => rStage(r) === k).length;
+  m.append(h("div", null, h("div", { class:"eyebrow", text:"Recruitment tracker" }), h("h1", { text:"Every candidate, every position" }),
+    h("p", { class:"muted", style:"margin:4px 0 0", text:"Log candidates as they come in, move them through screening and interviews, and send the selected ones to Hiring with one click. Only the CEO and HR Admin can see this." })),
+    h("div", { class:"stats" }, ...[[all.filter(r => RACTIVE.includes(rStage(r))).length, "Active candidates"], [all.filter(r => (r.createdAt || 0) >= weekAgo).length, "Added this week"], [cnt("int1") + cnt("int2"), "In interviews"], [cnt("selected"), "Selected, not invited"],
+      [all.filter(r => rStage(r) === "joined" && (r.updatedAt || 0) >= monthStart).length, "Joined this month"], [seat.open.reduce((a, x) => a + x.n, 0), "Open seats"]].map(([b, t]) => h("div", { class:"stat" }, h("b", { text:String(b) }), h("span", { text:t })))));
+  // position-wise funnel
+  const cols = ["applied","screened","int1","int2","selected","invited","joined","rejected"];
+  const posRows = openPos.map(p => { const rs = all.filter(r => r.pos === p.pos), o = seat.open.find(x => x.p === p), first = rs.reduce((a, r) => Math.min(a, r.createdAt || Infinity), Infinity);
+    return { p, rs, open: o ? o.n : 0, days: isFinite(first) ? Math.floor((Date.now() - first) / 864e5) : null }; }).filter(x => x.open || x.rs.length).sort((a, b) => b.open - a.open || b.rs.length - a.rs.length);
+  m.append(h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Position-wise pipeline" }), h("span", { class:"muted", text:"Click a row to see its candidates" })),
+    posRows.length ? h("div", { style:"overflow:auto" }, h("table", { class:"funnel" }, h("thead", null, h("tr", null, ...["Position","Open seats", ...cols.map(rLabel), "Days in pipeline"].map(t => h("th", { text:t })))),
+      h("tbody", null, ...posRows.map(x => h("tr", { onclick: () => { F.pos = x.p.pos; F.stage = "all"; go("rec"); } }, h("td", null, h("b", { text:x.p.pos }), h("div", { class:"muted", text:x.p.dept })),
+        h("td", { class:"n" }, x.open ? h("span", { class:"pill warn", text:String(x.open) }) : "0"), ...cols.map(k => { const n = x.rs.filter(r => rStage(r) === k).length; return h("td", { class:"n" + (n ? "" : " z"), text:String(n) }); }),
+        h("td", { class:"n", text: x.days == null ? "—" : String(x.days) })))))) : h("p", { class:"muted", text:"No open seats or candidates yet." })));
+  // add candidates
+  const nf = { pos: h("select", null, h("option", { value:"", text:"Position" }), ...openPos.map(p => h("option", { value:p.pos, text:p.pos }))), name: h("input", { placeholder:"Full name" }), phone: h("input", { placeholder:"Mobile" }), email: h("input", { type:"email", placeholder:"Email" }),
+    source: h("select", null, ...RSOURCES.map(x => h("option", { value:x, text:x }))), cv: h("input", { placeholder:"CV link (Drive, LinkedIn…)" }), cur: h("input", { type:"number", placeholder:"Current CTC / month ₹" }), exp: h("input", { type:"number", placeholder:"Expected CTC / month ₹" }),
+    notice: h("input", { type:"number", placeholder:"Notice period (days)" }), note: h("input", { placeholder:"First note (optional)" }) };
+  if (F.pos) nf.pos.value = F.pos;
+  const addOne = bbtn("Add candidate", async () => {
+    if (!nf.pos.value) throw new Error("Pick the position."); if (!nf.name.value.trim()) throw new Error("Add the name.");
+    const e = nf.email.value.trim().toLowerCase(), ph = nf.phone.value.replace(/\D/g, "").slice(-10);
+    const dup = all.find(r => r.pos === nf.pos.value && ((e && r.email === e) || (ph && r.phone && r.phone.replace(/\D/g, "").slice(-10) === ph)));
+    if (dup && !confirm(`${dup.name} is already in the tracker for ${dup.pos}. Add again?`)) return;
+    const now = Date.now();
+    await saveRec({ id: rid(), pos: nf.pos.value, name: nf.name.value.trim(), phone: nf.phone.value.trim(), email: e, source: nf.source.value, cv: nf.cv.value.trim(), curCtc: Number(nf.cur.value) || null, expCtc: Number(nf.exp.value) || null,
+      notice: nf.notice.value === "" ? null : Number(nf.notice.value), stage:"applied", rating:0, notes: nf.note.value.trim() ? [{ at: now, by: S.me, text: nf.note.value.trim() }] : [], createdAt: now, by: S.me, history: [{ at: now, by: S.me, stage:"applied" }] });
+    toast(`${nf.name.value.trim()} added`); F.pos = nf.pos.value; go("rec");
+  }, "primary");
+  const paste = h("textarea", { placeholder:"One candidate per line, copied from Excel or Google Sheets. Columns in this order:\nName | Mobile | Email | Source | Current CTC | Expected CTC | Notice days | CV link" });
+  const addMany = bbtn("Add these", async () => {
+    if (!nf.pos.value) throw new Error("Pick the position above first."); const lines = paste.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean); if (!lines.length) throw new Error("Paste at least one line.");
+    let n = 0, skip = 0; const now = Date.now();
+    for (const l of lines) { const c = l.split(/\t|\s*[|;]\s*|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x => x.replace(/^"|"$/g, "").trim()); if (!c[0] || /^name$/i.test(c[0])) continue;
+      const e = (c[2] || "").toLowerCase(), ph = (c[1] || "").replace(/\D/g, "").slice(-10);
+      if (S.rec.some(r => r.pos === nf.pos.value && ((e && r.email === e) || (ph && r.phone && r.phone.replace(/\D/g, "").slice(-10) === ph)))) { skip++; continue; }
+      await saveRec({ id: rid(), pos: nf.pos.value, name: c[0], phone: c[1] || "", email: e, source: RSOURCES.find(x => x.toLowerCase() === (c[3] || "").toLowerCase()) || (c[3] || "Other"), curCtc: Number(c[4]) || null, expCtc: Number(c[5]) || null,
+        notice: c[6] === undefined || c[6] === "" ? null : Number(c[6]) || 0, cv: c[7] || "", stage:"applied", rating:0, notes: [], createdAt: now, by: S.me, history: [{ at: now, by: S.me, stage:"applied" }] }); n++; }
+    toast(`${n} added${skip ? `, ${skip} already in the tracker for this position` : ""}`); F.pos = nf.pos.value; go("rec");
+  });
+  m.append(h("div", { class:"panel" }, h("details", { class:"add", open: !all.length }, h("summary", { text:"+ Add candidates" }),
+    h("div", { class:"grid", style:"margin-top:12px" }, ...[["Position", nf.pos], ["Name", nf.name], ["Mobile", nf.phone], ["Email", nf.email], ["Source", nf.source], ["CV link", nf.cv], ["Current CTC / month", nf.cur], ["Expected CTC / month", nf.exp], ["Notice period (days)", nf.notice], ["Note", nf.note]].map(([t, el]) => h("label", { class:"f" }, t, el))),
+    h("div", { class:"row", style:"margin-top:10px" }, addOne),
+    h("div", { style:"margin-top:16px;display:grid;gap:8px" }, h("b", { text:"Or paste many at once" }), h("span", { class:"muted", text:"Pick the position above, paste rows from your sheet, then press Add these. People already in the tracker for that position (same email or mobile) are skipped." }), paste, h("div", { class:"row" }, addMany)))));
+  // candidate list
+  const posSel = h("select", { onchange: e => { F.pos = e.target.value; go("rec"); } }, h("option", { value:"", text:"All positions" }), ...[...new Set([...openPos.map(p => p.pos), ...all.map(r => r.pos)])].map(n => h("option", { value:n, text:n })));
+  posSel.value = F.pos; const q = h("input", { placeholder:"Search name, mobile, email", value: F.q, oninput: e => { F.q = e.target.value; draw(); } });
+  const inPos = all.filter(r => !F.pos || r.pos === F.pos);
+  const chips = h("div", { class:"chips" }, ...[["active","Active"], ...RSTAGES, ["all","All"]].map(([k, t]) => { const n = k === "all" ? inPos.length : k === "active" ? inPos.filter(r => RACTIVE.includes(rStage(r))).length : inPos.filter(r => rStage(r) === k).length;
+    return h("button", { class:"chip", "aria-pressed": String(F.stage === k), onclick: () => { F.stage = k; go("rec"); } }, t, h("b", { text:String(n) })); }));
+  const box = h("div");
+  const row = r => { const st = rStage(r), locked = st === "joined" || (st === "invited" && r.invitedCid);
+    const stSel = h("select", { disabled: locked, onchange: async e => { const to = e.target.value; if (to === "invited") { e.target.value = st; toast("Use Invite to send the joining form."); return; }
+      try { await saveRec({ ...r, stage: to, history: [...(r.history || []), { at: Date.now(), by: S.me, stage: to }] }); toast(`${r.name}: ${rLabel(to)}`); go("rec"); } catch (err) { toast(err.message); } } },
+      ...RSTAGES.filter(([k]) => k !== "joined" || st === "joined").map(([k, t]) => h("option", { value:k, text:t, selected: k === st })));
+    const rate = h("select", { title:"Rating", onchange: async e => { await saveRec({ ...r, rating: Number(e.target.value) }); toast("Rating saved"); } }, ...[0,1,2,3,4,5].map(n => h("option", { value:String(n), text: n ? "★".repeat(n) : "Rate", selected: (r.rating || 0) === n })));
+    const last = (r.notes || []).slice(-1)[0];
+    return h("tr", null,
+      h("td", null, h("div", { class:"nm", text:r.name }), h("div", { class:"sub", text:[r.phone, r.email].filter(Boolean).join(" · ") }), r.cv ? h("a", { href:r.cv, target:"_blank", rel:"noopener", style:"font-size:12px", text:"CV ↗" }) : null),
+      h("td", null, h("div", { text:r.pos }), h("div", { class:"sub", text:`${r.source || ""}${r.createdAt ? " · added " + dLong(r.createdAt) : ""}` })),
+      h("td", null, h("div", { text:[r.curCtc ? inr(r.curCtc) : "—", r.expCtc ? inr(r.expCtc) : "—"].join(" → ") }), h("div", { class:"sub", text: r.notice == null ? "" : r.notice ? `${r.notice}-day notice` : "Immediate joiner" })),
+      h("td", null, stSel, h("div", { style:"margin-top:4px" }, h("span", { class:"pill " + rPill(st), text: rLabel(st) }))), h("td", null, rate),
+      h("td", { style:"max-width:240px" }, last ? h("div", { class:"sub", text:`${last.text} · ${dLong(last.at)}` }) : h("span", { class:"sub", text:"No notes" }),
+        h("div", { class:"row", style:"margin-top:4px" }, h("button", { class:"btn sm", onclick: async () => { const t = prompt(`Note on ${r.name} (interview feedback, call outcome…):`); if (!t || !t.trim()) return; await saveRec({ ...r, notes: [...(r.notes || []), { at: Date.now(), by: S.me, text: t.trim().slice(0, 600) }] }); toast("Note added"); go("rec"); }, text:"Add note" }),
+          (r.notes || []).length > 1 ? h("button", { class:"btn sm", onclick: () => alert((r.notes || []).map(n => `${dLong(n.at)}: ${n.text}`).join("\n\n")), text:`All ${r.notes.length}` }) : null)),
+      h("td", null, h("div", { class:"row" }, st === "selected" ? h("button", { class:"btn sm primary", onclick: () => { S.prefill = { pos:r.pos, name:r.name, email:r.email, phone:r.phone, ctc:r.expCtc, recId:r.id }; go("hire"); }, text:"Invite →" }) : null,
+        st === "invited" ? h("span", { class:"sub", text:"In Hiring" }) : null,
+        h("button", { class:"btn sm", onclick: async () => { const v = prompt("CV link:", r.cv || ""); if (v === null) return; await saveRec({ ...r, cv: v.trim() }); go("rec"); }, text:"CV link" }),
+        locked ? null : h("button", { class:"btn sm bad", onclick: async () => { if (!confirm(`Remove ${r.name} from the tracker? This can't be undone.`)) return; const { error } = await sb.from("docs").delete().eq("path", "hradmin/rec/" + r.id); if (error) { toast(error.message); return; } S.rec = S.rec.filter(x => x.id !== r.id); toast("Removed"); go("rec"); }, text:"Remove" }))));
+  };
+  const draw = () => { const t = F.q.trim().toLowerCase();
+    const rs = inPos.filter(r => F.stage === "all" || (F.stage === "active" ? RACTIVE.includes(rStage(r)) : rStage(r) === F.stage)).filter(r => !t || [r.name, r.phone, r.email].join(" ").toLowerCase().includes(t))
+      .sort((a, b) => RSTAGES.findIndex(x => x[0] === rStage(b)) - RSTAGES.findIndex(x => x[0] === rStage(a)) || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    box.replaceChildren(rs.length ? h("div", { style:"overflow:auto" }, h("table", { class:"rectbl" }, h("thead", null, h("tr", null, ...["Candidate","Position · source","CTC now → expected","Stage","Rating","Notes",""].map(x => h("th", { text:x })))), h("tbody", null, ...rs.map(row)))) : h("p", { class:"muted", text:"No candidates here." })); };
+  const csv = h("button", { class:"btn sm", onclick: () => { const head = ["Name","Mobile","Email","Position","Source","Stage","Rating","Current CTC","Expected CTC","Notice days","CV","Added","Last note"];
+    const rows = inPos.map(r => [r.name, r.phone, r.email, r.pos, r.source, rLabel(rStage(r)), r.rating || "", r.curCtc || "", r.expCtc || "", r.notice ?? "", r.cv || "", r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 10) : "", ((r.notes || []).slice(-1)[0] || {}).text || ""]);
+    const out = [head, ...rows].map(x => x.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n"); const a = h("a", { href: URL.createObjectURL(new Blob([out], { type:"text/csv" })), download:`recruitment-${new Date().toISOString().slice(0, 10)}.csv` }); a.click(); }, text:"Download CSV" });
+  m.append(h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("div", { class:"row" }, posSel, q, csv)), chips, box));
+  draw();
 }
 const LEVELS = [["intern","Intern"],["trainee","Trainee"],["executive","Executive"],["asst","Assistant Manager"],["manager","Manager"],["lead","Lead"],["head","Head"]];
 const levelOf = p => { if (p.level && LEVELS.some(x => x[0] === p.level)) return p.level; const n = String(p.pos || ""); if (p.etype === "intern" || /intern/i.test(n)) return "intern"; if (p.etype === "trainee" || /trainee/i.test(n)) return "trainee";
