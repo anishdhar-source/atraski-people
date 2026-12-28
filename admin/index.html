@@ -241,7 +241,7 @@ function viewHire(m){
     seats: h("input", { type:"number", min:"1", max:"50", placeholder:"Seats" }) };
   const info = h("div", { class:"muted" });
   const etOf = v => v === "intern" || v === "trainee" ? v : "employee";
-  const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
+  const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (f.tenure.parentNode) f.tenure.parentNode.hidden = emp; if (f.prob.parentNode) f.prob.parentNode.hidden = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
   f.etype.onchange = syncType;
   f.pos.onchange = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id]; const mgr = managerFor(p);
     f.mgr.value = mgr ? mgr.id : ""; f.prob.value = String(probMonthsOf(p)); f.seats.value = String(Number(p.hc) || 1); f.etype.value = levelOf(p); f.tenure.value = p.etype === "trainee" ? "4" : "3"; syncType();
@@ -275,10 +275,10 @@ function viewHire(m){
   };
   m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
       h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager, probation and seats. Change the level (intern, trainee, executive, assistant manager, manager, lead or head), tenure, who they report to, the probation period or the seats here if needed. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
-      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure (interns and trainees)", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
+      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
       info, h("div", { class:"row" }, go2), out),
     h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
-  drawList();
+  drawList(); syncType();
 }
 const LEVELS = [["intern","Intern"],["trainee","Trainee"],["executive","Executive"],["asst","Assistant Manager"],["manager","Manager"],["lead","Lead"],["head","Head"]];
 const levelOf = p => { const n = String(p.pos || ""); if (p.etype === "intern" || /intern/i.test(n)) return "intern"; if (p.etype === "trainee" || /trainee/i.test(n)) return "trainee";
