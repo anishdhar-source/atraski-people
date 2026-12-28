@@ -101,17 +101,17 @@ const isCEO = () => S.role === "owner";
 
 // ---------- data ----------
 async function getDoc(path){ const { data, error } = await sb.from("docs").select("data").eq("path", path).maybeSingle(); if (error) throw error; return data ? data.data : null; }
-async function setDoc(path, data){ const { error } = await sb.from("docs").upsert({ path, collection: path.split("/")[0], data, updated_by: S.me, updated_at: new Date().toISOString() }); if (error) throw error; }
+async function setDoc(path, data){ const { error } = await sb.from("docs").upsert({ path, collection: path.replace(/\/[^/]+$/, ""), data, updated_by: S.me, updated_at: new Date().toISOString() }); if (error) throw error; }
 async function listDocs(prefix){ const { data, error } = await sb.from("docs").select("path,data").like("path", prefix + "/%"); if (error) throw error; return data || []; }
 async function call(body){
   const { data } = await sb.auth.getSession(); const tok = data.session && data.session.access_token;
-  const fn = body.op === "cert_issue" ? "letters" : "drive";
+  const fn = body.op === "cert_issue" ? "letters" : body.op === "recsync" ? "recsync" : "drive";
   const r = await fetch(SB_URL + "/functions/v1/" + fn, { method:"POST", headers:{ "Content-Type":"application/json", apikey: SB_KEY, Authorization: "Bearer " + tok }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j;
 }
 async function loadAll(){
   const [pos, roles, bands, policy, cands, life, oc, preq] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart"), listDocs("payreq")]);
-  S.rec = (await listDocs("hradmin/rec")).map(d => ({ id: d.path.split("/")[2], ...d.data }));
+  S.rec = (await listDocs("hradmin/rec/c")).map(d => ({ id: d.path.split("/")[3], ...d.data })); S.recMeta = await getDoc("hradmin/recsync");
   S.orgPub = oc || { visible:false }; S.payreq = preq.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
@@ -267,7 +267,7 @@ function viewHire(m){
     const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: etOf(f.etype.value), tenure: Number(f.tenure.value), base: f.base.value, manager: mgr.id, ctc, join: f.join.value, appUrl: APP });
     if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) { const et = etOf(f.etype.value); await setDoc("cand/" + r.cid, { ...cd, etype: et, level: LEVELS.find(x => x[0] === f.etype.value)[1], probMonths: et === "employee" ? Number(f.prob.value) : 0, tenure: et === "employee" ? null : Number(f.tenure.value) }); } }
     out.replaceChildren(r.emailed ? "Invite emailed with their private link. " : "Candidate added. Email isn't connected: send them this link. ", r.link ? h("a", { href:r.link, target:"_blank", rel:"noopener", text:"Their link" }) : "");
-    if (S.inviteFrom && r.cid) { const rc = await getDoc("hradmin/rec/" + S.inviteFrom); if (rc) await setDoc("hradmin/rec/" + S.inviteFrom, { ...rc, stage:"invited", invitedCid: r.cid, updatedAt: Date.now(), history: [...(rc.history || []), { at: Date.now(), by: S.me, stage:"invited" }] }); S.inviteFrom = null; }
+    if (S.inviteFrom && r.cid) { const rc = await getDoc("hradmin/rec/c/" + S.inviteFrom); if (rc) await setDoc("hradmin/rec/c/" + S.inviteFrom, { ...rc, stage:"invited", invitedCid: r.cid, updatedAt: Date.now(), history: [...(rc.history || []), { at: Date.now(), by: S.me, stage:"invited" }] }); S.inviteFrom = null; recSyncSoon(); }
     f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; await loadAll(); drawList();
   }, "primary");
   const list = h("div");
@@ -301,7 +301,11 @@ const RSOURCES = ["LinkedIn","Naukri","Indeed","Internshala","Instagram","Referr
 const rStage = r => { if (r.invitedCid) { const c = S.cands.find(x => x.cid === r.invitedCid); if (c && c.stage === "joined") return "joined"; if (c && c.stage === "declined") return "rejected"; } return r.stage || "applied"; };
 const rLabel = k => (RSTAGES.find(x => x[0] === k) || [k, k])[1];
 const rPill = k => ({ selected:"ok", invited:"brass", joined:"ok", rejected:"bad", hold:"warn" })[k] || "";
-async function saveRec(r){ const { id, ...d } = r; d.updatedAt = Date.now(); await setDoc("hradmin/rec/" + id, d); const i = S.rec.findIndex(x => x.id === id); if (i >= 0) S.rec[i] = { id, ...d }; else S.rec.push({ id, ...d }); }
+// Every tracker change is mirrored to Drive (Hiring/Recruitment Tracker) a few seconds after the last edit.
+let recT = null;
+function recSyncSoon(){ clearTimeout(recT); recT = setTimeout(recSyncNow, 6000); }
+async function recSyncNow(){ clearTimeout(recT); try { const r = await fetch(SB_URL + "/functions/v1/recsync", { method:"POST", headers:{ "Content-Type":"application/json", apikey: SB_KEY, Authorization: "Bearer " + (await sb.auth.getSession()).data.session.access_token }, body:"{}" }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); S.recMeta = j; const el = document.getElementById("recSyncInfo"); if (el) el.textContent = "Drive updated " + new Date(j.at).toLocaleTimeString("en-IN", { hour:"2-digit", minute:"2-digit" }); return j; } catch (e) { const el = document.getElementById("recSyncInfo"); if (el) el.textContent = "Drive sync failed: " + e.message; throw e; } }
+async function saveRec(r){ const { id, ...d } = r; d.updatedAt = Date.now(); await setDoc("hradmin/rec/c/" + id, d); recSyncSoon(); const i = S.rec.findIndex(x => x.id === id); if (i >= 0) S.rec[i] = { id, ...d }; else S.rec.push({ id, ...d }); }
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function viewRec(m){
   const F = S.recF || (S.recF = { pos:"", stage:"active", q:"" });
@@ -309,7 +313,11 @@ function viewRec(m){
   const weekAgo = Date.now() - 7 * 864e5, monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const cnt = k => all.filter(r => rStage(r) === k).length;
   m.append(h("div", null, h("div", { class:"eyebrow", text:"Recruitment tracker" }), h("h1", { text:"Every candidate, every position" }),
-    h("p", { class:"muted", style:"margin:4px 0 0", text:"Log candidates as they come in, move them through screening and interviews, and send the selected ones to Hiring with one click. Only the CEO and HR Admin can see this." })),
+    h("p", { class:"muted", style:"margin:4px 0 0", text:"Log candidates as they come in, move them through screening and interviews, and send the selected ones to Hiring with one click. Only the CEO and HR Admin can see this." }),
+    h("div", { class:"row", style:"margin-top:8px;gap:10px;align-items:center" },
+      S.recMeta && S.recMeta.url ? h("a", { class:"btn sm", href:S.recMeta.url, target:"_blank", rel:"noopener", text:"Open Drive sheet ↗" }) : null,
+      h("button", { class:"btn sm", onclick: async e => { e.target.disabled = true; try { await recSyncNow(); go("rec"); } catch (_) {} e.target.disabled = false; }, text:"Sync to Drive now" }),
+      h("span", { id:"recSyncInfo", class:"muted", text: S.recMeta && S.recMeta.at ? "Drive updated " + new Date(S.recMeta.at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "Not synced to Drive yet" }))),
     h("div", { class:"stats" }, ...[[all.filter(r => RACTIVE.includes(rStage(r))).length, "Active candidates"], [all.filter(r => (r.createdAt || 0) >= weekAgo).length, "Added this week"], [cnt("int1") + cnt("int2"), "In interviews"], [cnt("selected"), "Selected, not invited"],
       [all.filter(r => rStage(r) === "joined" && (r.updatedAt || 0) >= monthStart).length, "Joined this month"], [seat.open.reduce((a, x) => a + x.n, 0), "Open seats"]].map(([b, t]) => h("div", { class:"stat" }, h("b", { text:String(b) }), h("span", { text:t })))));
   // position-wise funnel
@@ -375,7 +383,7 @@ function viewRec(m){
       h("td", null, h("div", { class:"row" }, st === "selected" ? h("button", { class:"btn sm primary", onclick: () => { S.prefill = { pos:r.pos, name:r.name, email:r.email, phone:r.phone, ctc:r.expCtc, recId:r.id }; go("hire"); }, text:"Invite →" }) : null,
         st === "invited" ? h("span", { class:"sub", text:"In Hiring" }) : null,
         h("button", { class:"btn sm", onclick: async () => { const v = prompt("CV link:", r.cv || ""); if (v === null) return; await saveRec({ ...r, cv: v.trim() }); go("rec"); }, text:"CV link" }),
-        locked ? null : h("button", { class:"btn sm bad", onclick: async () => { if (!confirm(`Remove ${r.name} from the tracker? This can't be undone.`)) return; const { error } = await sb.from("docs").delete().eq("path", "hradmin/rec/" + r.id); if (error) { toast(error.message); return; } S.rec = S.rec.filter(x => x.id !== r.id); toast("Removed"); go("rec"); }, text:"Remove" }))));
+        locked ? null : h("button", { class:"btn sm bad", onclick: async () => { if (!confirm(`Remove ${r.name} from the tracker? This can't be undone.`)) return; const { error } = await sb.from("docs").delete().eq("path", "hradmin/rec/c/" + r.id); if (error) { toast(error.message); return; } S.rec = S.rec.filter(x => x.id !== r.id); recSyncSoon(); toast("Removed"); go("rec"); }, text:"Remove" }))));
   };
   const draw = () => { const t = F.q.trim().toLowerCase();
     const rs = inPos.filter(r => F.stage === "all" || (F.stage === "active" ? RACTIVE.includes(rStage(r)) : rStage(r) === F.stage)).filter(r => !t || [r.name, r.phone, r.email].join(" ").toLowerCase().includes(t))
