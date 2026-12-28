@@ -233,17 +233,18 @@ function viewHire(m){
   const s = seatStats();
   const f = { pos: h("select", null, h("option", { value:"", text:"Pick the position" }), ...S.positions.filter(p => p.status !== "closed").map(p => { const o = s.open.find(x => x.p === p); return h("option", { value:p.pos, text: p.pos + (o ? ` · ${o.n} open` : " · filled") }); })),
     name: h("input", { placeholder:"Candidate's full name" }), email: h("input", { type:"email", placeholder:"Candidate's email" }), phone: h("input", { placeholder:"Mobile" }),
-    etype: h("select", null, h("option", { value:"employee", text:"Full-time employee" }), h("option", { value:"intern", text:"Intern" }), h("option", { value:"trainee", text:"Trainee" })),
+    etype: h("select", null, ...LEVELS.map(([v, t]) => h("option", { value:v, text:t }))),
     tenure: h("select", null, ...[2, 3, 4, 6].map(n => h("option", { value:String(n), text:`${n} months` }))),
     base: h("select", null, ...offices().map(([v, t]) => h("option", { value:v, text:t }))), ctc: h("input", { type:"number", placeholder:"Monthly CTC / stipend ₹" }), join: h("input", { type:"date" }),
     mgr: h("select", null, h("option", { value:"", text:"Pick who they report to" }), ...bosses().map(b => h("option", { value:b.id, text:`${b.name}${b.pos ? " · " + b.pos : ""}` }))),
     prob: h("select", null, ...PROBS.map(([v, t]) => h("option", { value:String(v), text:t }))),
     seats: h("input", { type:"number", min:"1", max:"50", placeholder:"Seats" }) };
   const info = h("div", { class:"muted" });
-  const syncType = () => { const emp = f.etype.value === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
+  const etOf = v => v === "intern" || v === "trainee" ? v : "employee";
+  const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
   f.etype.onchange = syncType;
   f.pos.onchange = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id]; const mgr = managerFor(p);
-    f.mgr.value = mgr ? mgr.id : ""; f.prob.value = String(probMonthsOf(p)); f.seats.value = String(Number(p.hc) || 1); f.etype.value = ["intern","trainee"].includes(p.etype) ? p.etype : "employee"; f.tenure.value = p.etype === "trainee" ? "4" : "3"; syncType();
+    f.mgr.value = mgr ? mgr.id : ""; f.prob.value = String(probMonthsOf(p)); f.seats.value = String(Number(p.hc) || 1); f.etype.value = levelOf(p); f.tenure.value = p.etype === "trainee" ? "4" : "3"; syncType();
     info.textContent = `${p.dept} · ${p.company} · ${ETYPES.find(x => x[0] === p.etype)?.[1] || p.etype} · reports to ${p.reports}${mgr ? " (" + mgr.name + ")" : ""} · probation ${p.prob || 0} days${b && (b.min || b.max) ? ` · band ${inr(b.min)}–${inr(b.max)}` : ""}`; };
   const out = h("div", { class:"muted" });
   const go2 = bbtn("Invite candidate", async () => {
@@ -252,8 +253,8 @@ function viewHire(m){
     const mgr = f.mgr.value ? { id: f.mgr.value } : managerFor(p); if (!mgr) throw new Error("Pick who they report to.");
     const seats = Math.max(1, Math.min(50, Math.round(Number(f.seats.value) || Number(p.hc) || 1)));
     if (seats !== (Number(p.hc) || 1)) { p.hc = seats; await savePositions(`${p.pos}: ${seats} seat${seats > 1 ? "s" : ""}`); }
-    const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: f.etype.value, tenure: Number(f.tenure.value), base: f.base.value, manager: mgr.id, ctc, join: f.join.value, appUrl: APP });
-    if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) await setDoc("cand/" + r.cid, { ...cd, etype: f.etype.value, probMonths: f.etype.value === "employee" ? Number(f.prob.value) : 0, tenure: f.etype.value === "employee" ? null : Number(f.tenure.value) }); }
+    const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: etOf(f.etype.value), tenure: Number(f.tenure.value), base: f.base.value, manager: mgr.id, ctc, join: f.join.value, appUrl: APP });
+    if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) { const et = etOf(f.etype.value); await setDoc("cand/" + r.cid, { ...cd, etype: et, level: LEVELS.find(x => x[0] === f.etype.value)[1], probMonths: et === "employee" ? Number(f.prob.value) : 0, tenure: et === "employee" ? null : Number(f.tenure.value) }); } }
     out.replaceChildren(r.emailed ? "Invite emailed with their private link. " : "Candidate added. Email isn't connected: send them this link. ", r.link ? h("a", { href:r.link, target:"_blank", rel:"noopener", text:"Their link" }) : "");
     f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; await loadAll(); drawList();
   }, "primary");
@@ -273,12 +274,15 @@ function viewHire(m){
     return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email })), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
   };
   m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
-      h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager, probation and seats. Change the type (full-time, intern or trainee), tenure, who they report to, the probation period or the seats here if needed. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
-      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Type", f.etype), h("label", { class:"f" }, "Tenure (interns and trainees)", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
+      h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager, probation and seats. Change the level (intern, trainee, executive, assistant manager, manager, lead or head), tenure, who they report to, the probation period or the seats here if needed. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
+      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure (interns and trainees)", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
       info, h("div", { class:"row" }, go2), out),
     h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
   drawList();
 }
+const LEVELS = [["intern","Intern"],["trainee","Trainee"],["executive","Executive"],["asst","Assistant Manager"],["manager","Manager"],["lead","Lead"],["head","Head"]];
+const levelOf = p => { const n = String(p.pos || ""); if (p.etype === "intern" || /intern/i.test(n)) return "intern"; if (p.etype === "trainee" || /trainee/i.test(n)) return "trainee";
+  if (/\bhead\b|founder/i.test(n)) return "head"; if (/\blead\b/i.test(n)) return "lead"; if (/assistant manager/i.test(n)) return "asst"; if (/manager/i.test(n)) return "manager"; return "executive"; };
 const PROBS = [[0,"No probation"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
 const probMonthsOf = p => { const d = Number(p.prob) || 0; return d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 6; };
 function bosses(){ const list = active().slice().sort((a, b) => a.name.localeCompare(b.name)); const ceo = Object.entries(S.ppl).find(([, p]) => p && p.pos === "Founder & CEO" && !p.exited);

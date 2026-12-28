@@ -2959,7 +2959,8 @@ function candCard(c){
     card.append(h("div", { class:"meta", text:`LOI ${c.loi.ref} accepted ${dLong(ymd(new Date(c.loi.acceptedAt)))} as "${c.loi.signName}". On their joining day they sign up with ${c.email}; then confirm here.` }),
       h("div", { class:"lrow" }, sel, code, busyBtn(key, "Confirm joining", async () => { if (!sel.value) { toast("Pick the account they signed up with."); return; } const jr = await srv({ op:"join", cid: c.cid, uid: sel.value, code: code.value.trim() }, r => `Joined as ${r.code}. ${r.letter ? r.letter.kind === "APT" ? "Appointment" : "Engagement" : ""} letter sent for acceptance.`, key);
           if (jr && c.probMonths != null && c.etype === "employee") { const jd = c.join && c.join <= S.today ? c.join : S.today, pm = Number(c.probMonths) || 0;   // probation chosen at invite (CEO Console)
-            try { await db.doc("config/roles").update({ users: { [sel.value]: pm ? { probEnd: addMonthsD(jd, pm) } : { probEnd: jd, confirmed: jd } } }); } catch {} }
+            try { await db.doc("config/roles").update({ users: { [sel.value]: { ...(pm ? { probEnd: addMonthsD(jd, pm) } : { probEnd: jd, confirmed: jd }), ...(c.level ? { level: c.level } : {}) } } }); } catch {} }
+          else if (jr && c.level) { try { await db.doc("config/roles").update({ users: { [sel.value]: { level: c.level } } }); } catch {} }
           refreshAccounts(true); }, "primary"),
         h("button", { class:"btn sm", type:"button", onclick: () => refreshAccounts(true), text:"Refresh sign-ups" }), c.loi.signedUrl ? h("a", { class:"btn sm", href:c.loi.signedUrl, target:"_blank", rel:"noopener", text:"Signed LOI" }) : null));
   }
