@@ -284,7 +284,7 @@ function viewHire(m){
   drawList(); syncType();
 }
 const LEVELS = [["intern","Intern"],["trainee","Trainee"],["executive","Executive"],["asst","Assistant Manager"],["manager","Manager"],["lead","Lead"],["head","Head"]];
-const levelOf = p => { const n = String(p.pos || ""); if (p.etype === "intern" || /intern/i.test(n)) return "intern"; if (p.etype === "trainee" || /trainee/i.test(n)) return "trainee";
+const levelOf = p => { if (p.level && LEVELS.some(x => x[0] === p.level)) return p.level; const n = String(p.pos || ""); if (p.etype === "intern" || /intern/i.test(n)) return "intern"; if (p.etype === "trainee" || /trainee/i.test(n)) return "trainee";
   if (/\bhead\b|founder/i.test(n)) return "head"; if (/\blead\b/i.test(n)) return "lead"; if (/assistant manager/i.test(n)) return "asst"; if (/manager/i.test(n)) return "manager"; return "executive"; };
 const PROBS = [[0,"No probation"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
 const probMonthsOf = p => { const d = Number(p.prob) || 0; return d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 6; };
