@@ -245,7 +245,10 @@ function viewHire(m){
   f.etype.onchange = syncType;
   f.pos.onchange = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id]; const mgr = managerFor(p);
     f.mgr.value = mgr ? mgr.id : ""; f.prob.value = String(probMonthsOf(p)); f.seats.value = String(Number(p.hc) || 1); f.etype.value = levelOf(p); f.tenure.value = p.etype === "trainee" ? "4" : "3"; syncType();
-    info.textContent = `${p.dept} · ${p.company} · ${ETYPES.find(x => x[0] === p.etype)?.[1] || p.etype} · reports to ${p.reports}${mgr ? " (" + mgr.name + ")" : ""} · probation ${p.prob || 0} days${b && (b.min || b.max) ? ` · band ${inr(b.min)}–${inr(b.max)}` : ""}`; };
+    sumUp(); };
+  const sumUp = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id], et = etOf(f.etype.value), boss = bosses().find(x => x.id === f.mgr.value);
+    info.textContent = `Summary: ${p.pos} · ${p.dept} · ${LEVELS.find(x => x[0] === f.etype.value)[1]} · ${et === "employee" ? (Number(f.prob.value) ? `${f.prob.value}-month probation` : "no probation") : `${f.tenure.value}-month ${et === "intern" ? "internship" : "traineeship"}`} · reports to ${boss ? boss.name : "not set"}${b && (b.min || b.max) ? ` · band ${inr(b.min)}–${inr(b.max)}` : ""}`; };
+  for (const k of ["etype", "tenure", "prob", "mgr"]) f[k].addEventListener("change", () => sumUp());
   const out = h("div", { class:"muted" });
   const go2 = bbtn("Invite candidate", async () => {
     const p = posByName(f.pos.value); if (!p) throw new Error("Pick the position."); if (!f.name.value.trim() || !f.email.value.trim()) throw new Error("Add the name and email.");
