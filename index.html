@@ -711,7 +711,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <a href="#reports" data-route="reports" data-icon="book" hidden>Reports</a>
         <a href="#org" data-route="org" data-icon="org" hidden>Structure</a>
         <a href="#policy" data-route="policy" data-icon="sliders" hidden>Policy settings</a>
-        <a href="admin/" id="adminConsole" data-icon="sliders" hidden style="font-weight:700">HR Admin console ↗</a></div>
+        <a href="admin/" id="adminConsole" data-icon="sliders" hidden style="font-weight:700">CEO Console ↗</a></div>
     </nav>
     <div class="side-foot top"><div class="me-chip" id="meChip"></div></div>
   </aside>
@@ -4513,7 +4513,7 @@ const prevQ = pk => quarterOf(addDays(qRange(pk).from, -1));
 S.cycles = {}; S.pfPeriod = quarterOf(todayStr());
 const cycleOf = pk => S.cycles[pk] || null;
 const isOpen = pk => !!(cycleOf(pk) && cycleOf(pk).status === "open");
-const canCirculate = () => !!(S.owner || S.hr);
+const canCirculate = () => !!S.owner;   // hiring, letters and exits: CEO only (Dec 2026)
 function latestCycle(){ const ks = Object.keys(S.cycles).sort().reverse(); return ks.find(k => S.cycles[k].status === "open") || ks[0] || null; }
 function defaultSheet(id){
   const p = person(id), pos = (p.pos || "").toLowerCase(), dept = p.dept || "";
@@ -5215,7 +5215,7 @@ function route(){
   document.querySelectorAll(".side nav a").forEach(a => { a.hidden = !allowed.includes(a.dataset.route); a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false"); });
   for (const v of ["home","inbox","me","travel","claims","loans","help","perf","payslips","onboard","team","directory","chart","engage","docs","life","people","org","adminexp","assets","reports","payrun","policy"]) $("#v-" + v).hidden = v !== r;
   if (r === "chart") renderChart();
-  { const ac = $("#adminConsole"); if (ac) ac.hidden = !((S.owner || (S.hr && !S.tech)) && !S.viewAs.role && !mustOnboard()); }
+  { const ac = $("#adminConsole"); if (ac) ac.hidden = !(S.owner && !S.viewAs.role && !mustOnboard()); }
   document.querySelectorAll(".side .ng").forEach(g => g.hidden = ![...g.querySelectorAll("a")].some(a => !a.hidden));
   if (r === "home") renderHome(); if (r === "inbox") renderInbox(); if (r === "payslips") renderPayslips(); if (r === "directory") renderDirectory(); if (r === "docs") renderDocs();
   if (r !== S.curRoute) window.scrollTo({ top: 0 }); S.curRoute = r; setShell(r); renderTopbar();
