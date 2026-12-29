@@ -41,27 +41,51 @@ export type Person = { name: string; email?: string; phone?: string; address?: s
   ctc?: number; basic?: number; hra?: number; cycle?: string };
 export type Signer = { name: string; title: string; email?: string };
 
-const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India` }];
+const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India${s.email ? "\n" + s.email : ""}` }];
 
-export function letterLOI(p: Person, s: Signer, o: { ref: string; date: string; acceptBy: string; docsDays?: number }): Letter {
+// Revised LOI (approved Dec 2026): warm wording and salary break-up from Atraski's earlier LOI, with the joining rules of ATR-HR-01.
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const two = (n: number) => n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : "");
+const three = (n: number) => (n >= 100 ? ONES[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " " : "") : "") + (n % 100 ? two(n % 100) : "");
+export function words(n: number): string {
+  n = Math.round(Math.abs(Number(n) || 0)); if (!n) return "Zero";
+  const parts: string[] = [], cr = Math.floor(n / 1e7), lk = Math.floor(n / 1e5) % 100, th = Math.floor(n / 1e3) % 100, rest = n % 1000;
+  if (cr) parts.push(words(cr) + " Crore"); if (lk) parts.push(two(lk) + " Lakh"); if (th) parts.push(two(th) + " Thousand"); if (rest) parts.push(three(rest));
+  return parts.join(" ");
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const ord = (d: number) => d + (d % 100 >= 11 && d % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][d % 10] || "th");
+export const letterDate = (ds: string) => { if (!ds) return "—"; const [y, m, d] = ds.slice(0, 10).split("-").map(Number); return `${ord(d)} ${MONTHS[m - 1]}, ${y}`; };
+function splitLOI(g: number, b?: { basic?: number; hra?: number }) {
+  const basic = Math.round(b && b.basic ? b.basic : g * 0.5), hra = Math.round(b && b.hra ? b.hra : g * 0.3);
+  const conveyance = Math.min(Math.round(g * 0.1), Math.max(0, g - basic - hra));
+  return { basic, hra, conveyance, other: Math.max(0, g - basic - hra - conveyance) };
+}
+export function letterLOI(p: Person & { probMonths?: number }, s: Signer, o: { ref: string; date: string; acceptBy: string; docsDays?: number }): Letter {
+  const emp = !p.etype || p.etype === "employee", g = Math.round(p.ctc || 0), sp = splitLOI(g, p), pm = p.probMonths ?? 6;
+  const row = (k: string, v: number): [string, string] => [k, `${inr(v)} a month  ·  ${inr(v * 12)} a year`];
+  const word = emp ? "appointment" : p.etype === "intern" ? "internship" : "traineeship";
   return { kind: "LOI", title: KIND_NAME.LOI, blocks: [
-    { t: "p", text: `Date: ${dmy(o.date)}\nRef No: ${o.ref}` },
-    { t: "p", text: `To,\n${p.name}\n${[p.email, p.phone].filter(Boolean).join("\n")}` },
-    { t: "title", text: "LETTER OF INTENT (LOI)" },
-    { t: "p", text: `Subject: Letter of Intent – ${p.role}${p.dept ? " | " + p.dept : ""}` },
+    { t: "note", text: "CONFIDENTIAL" },
+    { t: "p", text: `Date: ${letterDate(o.date)}\nRef No: ${o.ref}` },
+    { t: "p", text: `To,\n${p.name}${p.address ? "\n" + p.address : ""}` },
+    { t: "title", text: "LETTER OF INTENT" },
+    { t: "p", text: `Subject: Letter of Intent | ${p.role} | ${p.company || "Atraski India"}` },
     { t: "p", text: `Dear ${p.name.split(" ")[0]},` },
-    { t: "p", text: `Following our interview and evaluation process, we are pleased to express our intent to offer you the role of ${p.role} at ${p.company || "Atraski India"}.` },
-    { t: "p", text: "This Letter of Intent (LOI) confirms our plan to issue your appointment on joining, subject to the conditions below." },
-    { t: "h", text: "Proposed terms (subject to joining)" },
-    { t: "kv", rows: [["Role", p.role], ["Department", p.dept || "—"], ["Category", ETYPE[p.etype || "employee"] || "—"], ["Expected CTC", `${inr(p.ctc || 0)} per month`],
-      ["Expected joining", `On or before ${dmy(p.join || "")}`], ["Work mode", p.workMode || "Work from office"], ["Location", p.location || "—"]] },
-    { t: "h", text: "Conditions precedent" },
-    { t: "p", text: `1. Successful completion of background and reference checks.\n2. Submission of all requested documents within ${o.docsDays || 3} business days.\n3. Final management approval.` },
-    { t: "h", text: "Next steps" },
-    { t: "p", text: `Please confirm your intent to join on or before ${dmy(o.acceptBy)} using your Atraski People link. Your appointment letter is issued on your date of joining, after the 14-day Training & Assessment Phase begins (ATR-HR-01).` },
-    { t: "note", text: "This LOI does not constitute a legally binding employment contract." },
-    { t: "p", text: "We look forward to you joining the Atraski team." },
-    ...signOff(s),
+    { t: "p", text: `We are excited to express our intent to welcome you to ${p.company || "Atraski India"} as ${p.role}${p.dept ? " in " + p.dept : ""}. We believe you will be a valuable addition to our growing creative ecosystem.` },
+    { t: "p", text: `You will report to ${p.manager || "your reporting manager"}${p.managerRole ? ", " + p.managerRole : ""}, with a proposed joining date of ${letterDate(p.join || "")} at our ${p.location ? String(p.location).split(" · ")[0] + " office" : "office"}${p.workMode && p.workMode !== "Work from office" ? " (" + p.workMode + ")" : ""}.` },
+    emp ? { t: "p", text: `Your fixed gross salary will be ${inr(g * 12)} a year (Rupees ${words(g * 12)} only), which is ${inr(g)} a month. The break-up is below.` }
+        : { t: "p", text: `Your stipend will be ${inr(g)} a month (Rupees ${words(g)} only), inclusive of all allowances, for a ${p.tenure || 3}-month ${word}.` },
+    ...(emp ? [{ t: "h", text: "Salary break-up" } as Block, { t: "kv", rows: [row("Basic", sp.basic), row("HRA", sp.hra), row("Conveyance", sp.conveyance), row("Other allowances", sp.other), row("Fixed gross salary", g)] } as Block] : []),
+    { t: "p", text: "All payments are subject to Income Tax (TDS) and the other deductions the law requires." },
+    { t: "h", text: "Before you join" },
+    { t: "p", text: `1. Confirm your intent to join in Atraski People by ${letterDate(o.acceptBy)}.\n2. Upload your documents in Atraski People within ${o.docsDays || 3} working days, for the background and reference checks.\n3. This intent is subject to those checks and to final management approval.` },
+    { t: "h", text: "Your first weeks" },
+    { t: "p", text: `Your first 14 days are an in-person Training & Assessment Phase, with no leave or work from home in that period${emp && pm > 0 ? `, followed by ${pm} month${pm === 1 ? "" : "s"} of probation` : ""} (ATR-HR-01). Your ${word} letter, with the complete terms, is issued in Atraski People within 7 days of your joining.` },
+    { t: "note", text: "This Letter of Intent reflects our mutual understanding and is not a binding employment contract." },
+    { t: "p", text: "We look forward to building, creating and scaling meaningful work together." },
+    { t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India` },
   ] };
 }
 
@@ -79,7 +103,8 @@ export function letterAppointment(p: Person, s: Signer, o: { ref: string; date: 
     { t: "kv", rows: [["Date of joining", dmy(p.join || "")], ["Employee code", p.code || "—"], ["Designation", p.role], ["Department", p.dept || "—"],
       ["Reporting manager", p.manager ? `${p.manager}${p.managerRole ? ", " + p.managerRole : ""}` : "—"], ["Place of posting", p.location || "—"], ["Employment type", ETYPE[p.etype || "employee"]]] },
     { t: "h", text: "Compensation (monthly)" },
-    { t: "kv", rows: [["Gross", inr(sal.gross)], ["Basic", inr(sal.basic)], ["HRA", inr(sal.hra)], ["Special allowance", inr(sal.special)]] },
+    { t: "kv", rows: [["Gross", inr(sal.gross)], ["Basic", inr(sal.basic)], ["HRA", inr(sal.hra)], ["Special allowance", inr(sal.special)],
+      ["Salary disbursement", `By the ${p.cycle === "15" ? "15th" : "10th"} of every month, subject to applicable TDS`]] },
     { t: "h", text: "Working hours (ATR-HR-02)" },
     { t: "p", text: "Punch in by 11:00 AM and work 8 hours a day; earliest punch-out is your punch-in + 8 hours. Weekly off and holidays follow the company calendar." },
     { t: "h", text: kind === "APT" ? "Probation" : "Duration" },
