@@ -509,7 +509,7 @@ const LKINDS = [["APT","Appointment / internship / traineeship letter"],["CNF","
 const LK = Object.fromEntries(LKINDS);
 // [key, label, type, placeholder]; type: text | date | num | area | check | sel:<a|b>
 const LFIELDS = {
-  APT: [["role","Designation","text"],["dept","Department","text"],["join","Date of joining","date"],["location","Place of posting","text"],["manager","Reporting manager","text"],["ctc","Monthly gross / stipend (₹)","num"],["probMonths","Probation (months, full-time only)","num"],["tenure","Duration (months, intern/trainee only)","num"]],
+  APT: [["role","Designation","text"],["dept","Department","text"],["join","Date of joining","date"],["location","Place of posting","text"],["manager","Reporting manager","text"],["ctc","Monthly gross / stipend (₹)","num"],["probMonths","Probation (months, full-time only)","num"],["tenure","Duration (months, intern/trainee only)","num"],["duties","Role and responsibilities (optional)","area","One line or a short list of what this person will own. Leave empty to use the standard wording."]],
   CNF: [["effective","Confirmed with effect from","date"]],
   EXT: [["until","Probation extended until","date"],["reason","Reasons and goals for the extended period","area"]],
   INC: [["effective","Effective from","date"],["oldCtc","Current monthly gross (₹)","num"],["newCtc","Revised monthly gross (₹)","num"]],
@@ -517,7 +517,7 @@ const LFIELDS = {
   SAL: [["purpose","Purpose","text","e.g. home loan with HDFC Bank"],["addressedTo","Addressed to (optional)","text"],["showSalary","Show salary (CEO only)","check"]],
   ADR: [["address","Address as per records","area"],["purpose","Purpose","text","e.g. opening a bank account"],["addressedTo","Addressed to (optional)","text"]],
   NOC: [["purpose","The company has no objection to them…","text","e.g. applying for a passport"],["addressedTo","Addressed to (optional)","text"]],
-  WRN: [["subject","Subject","text"],["respondBy","Reply by","date"],["details","What happened (with dates)","area"],["expect","What we expect from now on","area"]],
+  WRN: [["final","Final written warning (a repeat may lead to termination)","check"],["subject","Subject","text"],["respondBy","Reply by","date"],["details","What happened (with dates)","area"],["expect","What we expect from now on","area"]],
   SCN: [["subject","Subject","text"],["respondBy","Reply by","date"],["details","What has come to the management's notice","area"]],
   TRM: [["lastDay","Last day of employment","date"],["reason","Reason","area"],["noticeTerms","Notice terms","text","e.g. 15 days' salary paid in lieu of notice"]],
   RSA: [["resignedOn","Resignation dated","date"],["lwd","Last working day","date"]],
