@@ -118,6 +118,31 @@ async function reject(c: Doc, b: Doc) {
   return { ok: true };
 }
 
+// Re-send the candidate's email (invite link, or the LOI if it is out) when they say they didn't get it. Same wording as the first email.
+async function resendCand(c: Doc, b: Doc) {
+  const cid = String(b.cid || ""); need(/^[a-f0-9]{12}$/.test(cid), "Candidate not found.", 404);
+  const cd = await getDoc(`cand/${cid}`); need(cd, "Candidate not found.", 404);
+  need(["invited", "returned", "loi_sent"].includes(cd!.stage), "There's nothing to re-send at this stage.");
+  const last = Number(cd!.resentAt) || 0; need(Date.now() - last > 60_000, "Just sent. Wait a minute before sending again.");
+  const owner = (await members()).find(x => x.role === "owner"), sName = (owner && owner.name) || "Founder";
+  const link = `${String(cd!.appUrl || "https://people.atraski.com/").replace(/index\.html$/, "").replace(/\/?$/, "/")}join.html#${cd!.cid}.${cd!.token}`;
+  const btn = (t: string) => `<a href="${link}" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${t}</a>`;
+  const first = esc(String(cd!.name).split(" ")[0]), sig = `${esc(sName)}<br>Founder &amp; CEO, Atraski India`;
+  let sent;
+  if (cd!.stage === "loi_sent") {
+    const company = cd!.company === "At Buzz" ? "At Buzz" : "Atraski India";
+    sent = await mail(cd!.email, `Letter of Intent – ${cd!.role} at ${company}`, [`Dear ${first},`, `We're pleased to share your Letter of Intent (attached). Please read it and confirm your intent to join by <b>${dmyS(cd!.loi && cd!.loi.acceptBy)}</b>:`, btn("Review and confirm"), sig], cd!.loi && cd!.loi.id ? [cd!.loi.id] : []);
+  } else {
+    sent = await mail(cd!.email, `Atraski India – your joining details for ${cd!.role}`, [`Dear ${first},`,
+      `Thank you for your interest in the ${esc(cd!.role)} role at ${esc(cd!.company)}. Please share your details and documents through your private link:`, btn("Open my joining form"),
+      `You'll need: Aadhaar, PAN, a passport-size photo, your highest educational certificate, address proof, and your last relieving letter if you have one. Your Letter of Intent will appear on the same page once we've reviewed them.`, sig], []);
+  }
+  need(sent, "The email couldn't be sent. Copy their link and send it on WhatsApp instead.", 502);
+  await putDoc(`cand/${cid}`, { ...cd, resentAt: Date.now(), history: [...(cd!.history || []), { at: Date.now(), what: `${cd!.stage === "loi_sent" ? "LOI email" : "Invite email"} re-sent by ${c.name || (c.role === "owner" ? "the CEO" : "HR Admin")}` }] });
+  return { ok: true, to: cd!.email };
+}
+const dmyS = (ds: string) => { if (!ds) return ""; const [y, m, d] = String(ds).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   CFG = null;
@@ -127,6 +152,7 @@ Deno.serve(async req => {
     if (b.op === "submit") return json(await submit(c, b));
     if (b.op === "release") return json(await release(c, b));
     if (b.op === "reject") return json(await reject(c, b));
+    if (b.op === "resend") return json(await resendCand(c, b));
     throw new Fail("Unknown request.");
   } catch (e) {
     const status = e instanceof Fail ? e.status : 500; if (!(e instanceof Fail)) console.error(e);
