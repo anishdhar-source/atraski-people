@@ -279,8 +279,9 @@ function viewHire(m){
   const candRow = c => {
     const st = STAGE[c.stage] || [c.stage, ""]; let next = h("span", { class:"muted", text:"—" });
     if (["invited","returned"].includes(c.stage)) next = h("div", { class:"row" }, h("button", { class:"btn sm", onclick: () => copy(`${APP}join.html#${c.cid}.${c.token}`), text:"Copy their link" }), h("span", { class:"muted", text: c.openedAt ? "Opened" : "Not opened yet" }));
-    if (c.stage === "submitted") { const by = h("input", { type:"date", value: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), title:"Accept by" });
-      next = h("div", { class:"row" }, h("span", { class:"muted", text:"accept by" }), by, bbtn("Issue LOI", async () => { if (!c.ctc || !c.join) throw new Error("Set the CTC and joining date in the portal (Hiring & exits) first."); if (!confirm(`Issue the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month, joining ${dLong(c.join)}? It is saved to Drive and emailed.`)) return; await call({ op:"loi_issue", cid:c.cid, acceptBy: by.value }); toast("LOI issued and emailed"); await loadAll(); drawList(); }, "primary sm")); }
+    if (c.loiReq && ["invited","returned","submitted"].includes(c.stage)) next = h("div", { class:"row" }, h("span", { class:"pill warn", text:"LOI waiting for the CEO's release" }), h("button", { class:"btn sm", onclick: () => go("letters"), text: isCEO() ? "Review in Letter Desk" : "Letter Desk" }));
+    else if (c.stage === "submitted") { const by = h("input", { type:"date", value: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), title:"Accept by" });
+      next = h("div", { class:"row" }, h("span", { class:"muted", text:"accept by" }), by, bbtn(isCEO() ? "Issue LOI" : "Send LOI to CEO", async () => { if (!c.ctc || !c.join) throw new Error("Set the CTC and joining date in the portal (Hiring & exits) first."); if (!confirm(isCEO() ? `Issue the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month, joining ${dLong(c.join)}? It is saved to Drive and emailed.` : `Send the LOI for ${c.name} to the CEO? The candidate receives it only after the CEO releases it.`)) return; const r = await call({ op:"loi_issue", cid:c.cid, acceptBy: by.value }); toast(r && r.queued ? "Sent to the CEO for release" : "LOI issued and emailed"); await loadAll(); drawList(); }, "primary sm")); }
     if (c.stage === "loi_sent") next = h("span", { class:"muted", text:`${c.loi.ref} · accept by ${dLong(c.loi.acceptBy)}` });
     if (c.stage === "loi_accepted") next = h("a", { class:"btn sm primary", href: APP + "#life", text:"Confirm joining in portal →" });
     if (c.stage === "joined") next = h("span", { class:"muted", text:"Appointment / engagement letter sent" });
@@ -455,6 +456,19 @@ function viewLetters(m){
   const out = h("div");
   m.append(h("div", null, h("div", { class:"eyebrow", text:"Letter Desk" }), h("h1", { text:"Every letter, one format, your release" }),
     h("p", { class:"muted", style:"margin:4px 0 0", text: isCEO() ? "Fill in or check the details, preview, and release. HR Admin's letters wait here for you; nothing reaches an employee until you release it." : "Fill in the details and send the letter to the CEO. It reaches the employee only after the CEO releases it." })));
+  // LOIs raised by HR Admin, waiting for the CEO
+  const loiq = S.cands.filter(c => c.loiReq && ["invited","returned","submitted"].includes(c.stage));
+  if (loiq.length || isCEO()) {
+    const lpv = h("div");
+    m.append(h("div", { class:"panel" }, h("h2", { text:`Letters of Intent waiting for release (${loiq.length})` }),
+      loiq.length ? h("table", null, h("thead", null, h("tr", null, ...["Candidate","Position","Terms","Raised by",""].map(t => h("th", { text:t })))), h("tbody", null, ...loiq.map(c => h("tr", null,
+        h("td", { text:c.name }), h("td", { text:c.role || "" }), h("td", { text:[c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : "", "accept by " + dLong(c.loiReq.acceptBy)].filter(Boolean).join(" · ") }),
+        h("td", { text:`${c.loiReq.byName || "HR Admin"} · ${new Date(c.loiReq.at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" })}` }),
+        h("td", null, h("div", { class:"row" },
+          bbtn("Preview", async () => { const r = await call({ op:"loi_issue", cid:c.cid, acceptBy:c.loiReq.acceptBy, preview:true }); lpv.replaceChildren(h("h2", { text:`Preview: LOI for ${c.name}` }), paper({ blocks:r.blocks })); lpv.scrollIntoView({ behavior:"smooth" }); }, "sm"),
+          isCEO() ? bbtn("Release LOI", async () => { if (!confirm(`Release the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month? It is saved to Drive and emailed to them.`)) return; await call({ op:"loi_issue", cid:c.cid, acceptBy:c.loiReq.acceptBy }); toast("LOI released to the candidate"); await loadAll(); go("letters"); }, "primary sm") : null,
+          isCEO() ? bbtn("Send back", async () => { const note = prompt("Note for HR Admin (optional)") ; if (note === null) return; await call({ op:"loi_return", cid:c.cid, note }); toast("Sent back"); await loadAll(); go("letters"); }, "sm") : null)))))) : h("p", { class:"muted", text:"Nothing waiting." }), lpv));
+  }
   // queue
   m.append(h("div", { class:"panel" }, h("h2", { text:`Waiting for the CEO's release (${pend.length})` }),
     pend.length ? h("table", null, h("thead", null, h("tr", null, ...["Letter","Employee","Raised by","When",""].map(t => h("th", { text:t })))), h("tbody", null, ...pend.map(x => h("tr", null,

@@ -211,14 +211,21 @@ async function opLoiIssue(c: Caller, b: Doc) {
   need(isCEO(c), "Only the CEO can issue letters.", 403);
   const cd = await getDoc(`cand/${b.cid}`); need(cd, "Candidate not found.", 404);
   need(["submitted", "loi_sent", "invited", "returned"].includes(cd!.stage), "This candidate is past the LOI stage.");
-  const pol = await policy(), s = await signer(), ref = await nextRef("LOI"), date = L.todayIST();
+  const pol = await policy(), s = await signer(), date = L.todayIST();
   const acceptBy = /^\d{4}-\d{2}-\d{2}$/.test(b.acceptBy || "") ? b.acceptBy : L.addDays(date, 3);
   const p: L.Person = { name: cd!.name, email: cd!.email, phone: cd!.phone, role: cd!.role, dept: cd!.dept, company: cd!.company === "At Buzz" ? "At Buzz" : "Atraski India", etype: cd!.etype,
     tenure: cd!.tenure, location: officeName(pol, cd!.base), workMode: cd!.workMode, join: cd!.join, ctc: cd!.ctc };
   need(p.role && p.join && p.ctc, "Set the role, joining date and monthly CTC first.");
+  // The LOI reaches the candidate only when the CEO releases it. HR Admin raises a request; the CEO can preview it first.
+  if (b.preview) return { ok: true, blocks: L.letterLOI(p, s, { ref: "AT-LOI-0000-000 (given on release)", date, acceptBy, docsDays: 3 }).blocks };
+  if (c.role !== "owner") {
+    await patchDoc(`cand/${b.cid}`, { loiReq: { by: c.uid, byName: c.name, acceptBy, at: nowMs() }, history: [...(cd!.history || []), { at: nowMs(), what: `LOI raised by ${c.name || "HR Admin"}; waiting for the CEO's release` }] });
+    return { ok: true, queued: true };
+  }
+  const ref = await nextRef("LOI");
   const letter = L.letterLOI(p, s, { ref, date, acceptBy, docsDays: 3 });
   const pdf = await pdfLetter([...cd!.drivePath, "Letters"], `LOI ${ref} - ${cleanName(cd!.name)}`, letter);
-  const next = await patchDoc(`cand/${b.cid}`, { stage: "loi_sent", loi: { ref, blocks: letter.blocks, issuedAt: nowMs(), acceptBy, url: pdf.url, id: pdf.id, acceptedAt: null, declinedAt: null }, history: [...(cd!.history || []), { at: nowMs(), what: `LOI ${ref} issued` }] });
+  const next = await patchDoc(`cand/${b.cid}`, { stage: "loi_sent", loiReq: null, loi: { ref, blocks: letter.blocks, issuedAt: nowMs(), acceptBy, url: pdf.url, id: pdf.id, acceptedAt: null, declinedAt: null }, history: [...(cd!.history || []), { at: nowMs(), what: `LOI ${ref} issued` }] });
   const link = `${cd!.appUrl.replace(/index\.html$/, "").replace(/\/?$/, "/")}join.html#${cd!.cid}.${cd!.token}`;
   await mail(cd!.email, `Letter of Intent – ${cd!.role} at ${p.company}`, [`Dear ${esc(cd!.name.split(" ")[0])},`, `We're pleased to share your Letter of Intent (attached). Please read it and confirm your intent to join by <b>${L.dmy(acceptBy)}</b>:`,
     `<a href="${link}" style="display:inline-block;background:#0F1730;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Review and confirm</a>`, `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], [pdf.id]);
@@ -504,6 +511,8 @@ Deno.serve(async req => {
       case "upload": return json(await opUpload(c, b));
       case "cand_create": return json(await opCandCreate(c, b));
       case "loi_issue": return json(await opLoiIssue(c, b));
+      case "loi_return": { need(c.role === "owner", "Only the CEO.", 403); const cd = await getDoc(`cand/${b.cid}`); need(cd, "Candidate not found.", 404);
+        await patchDoc(`cand/${b.cid}`, { loiReq: null, history: [...(cd!.history || []), { at: nowMs(), what: "LOI request sent back by the CEO" + (b.note ? ": " + String(b.note).slice(0, 200) : "") }] }); return json({ ok: true }); }
       case "join": return json(await opJoin(c, b));
       case "letter_issue": return json(await opLetterIssue(c, b));
       case "letter_accept": return json(await opLetterAccept(c, b));
