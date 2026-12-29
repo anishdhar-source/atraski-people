@@ -285,16 +285,59 @@ function viewHire(m){
     if (c.stage === "loi_sent") next = h("span", { class:"muted", text:`${c.loi.ref} · accept by ${dLong(c.loi.acceptBy)}` });
     if (c.stage === "loi_accepted") next = h("a", { class:"btn sm primary", href: APP + "#life", text:"Confirm joining in portal →" });
     if (c.stage === "joined") next = h("span", { class:"muted", text:"Appointment / engagement letter sent" });
-    return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email })), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
+    const edit = h("button", { class:"btn sm", style:"margin-top:4px", onclick: () => openCand(c), text:"Edit details" });
+    return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email }), edit), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
   };
   m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
       h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager, probation and seats. Change the level (intern, trainee, executive, assistant manager, manager, lead or head), tenure, who they report to, the probation period or the seats here if needed. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
       h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
       h("div", { class:"row" }, go2), out),
     h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
+  const edBox = h("div");
+  const openCand = c => {
+    const joined = c.stage === "joined" && c.uid;
+    edBox.replaceChildren(detailsEditor(`Edit details: ${c.name}${joined ? " (joined; updates their employee record)" : ""}`, (c.details || {}), async (next, log) => {
+      const cd = await getDoc("cand/" + c.cid); if (!cd) throw new Error("Candidate not found.");
+      const nm = next.fullName && next.fullName !== cd.name && !["loi_sent","loi_accepted","joined"].includes(cd.stage) ? { name: next.fullName } : {};
+      await setDoc("cand/" + c.cid, { ...cd, ...nm, details: next, edits: [...(cd.edits || []), log], history: [...(cd.history || []), { at: log.at, what: `Details corrected by ${log.byName || "admin"}: ${log.fields.join(", ")}` }] });
+      if (joined) { const ob = await getDoc("onboard/" + c.uid); if (ob) await setDoc("onboard/" + c.uid, { ...ob, f: { ...(ob.f || {}), ...next }, edits: [...(ob.edits || []), log] }); }
+      await loadAll(); drawList();
+    }, () => edBox.replaceChildren()));
+    edBox.scrollIntoView({ behavior:"smooth" });
+  };
+  const empSel = h("select", null, h("option", { value:"", text:"Pick an employee" }), ...active().slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(p => h("option", { value:p.id, text:p.name })));
+  empSel.onchange = async () => { const id = empSel.value; if (!id) return; const ob = await getDoc("onboard/" + id);
+    if (!ob || !ob.f) { edBox.replaceChildren(h("div", { class:"panel" }, h("p", { class:"muted", text:`${S.ppl[id].name} hasn't filled the onboarding form yet, so there's nothing to correct.` }))); return; }
+    edBox.replaceChildren(detailsEditor(`Edit onboarding details: ${S.ppl[id].name}`, ob.f, async (next, log) => {
+      const cur = (await getDoc("onboard/" + id)) || ob; await setDoc("onboard/" + id, { ...cur, f: next, edits: [...(cur.edits || []), log] });
+    }, () => { edBox.replaceChildren(); empSel.value = ""; })); edBox.scrollIntoView({ behavior:"smooth" }); };
+  m.append(h("div", { class:"panel" }, h("h2", { text:"Correct an employee's onboarding details" }), h("p", { class:"muted", style:"margin:0", text:"For someone who has already joined. Candidates are corrected with Edit details in the list above." }), h("div", { class:"row" }, empSel)), edBox);
   drawList(); syncType();
   if (pre) { if (posByName(pre.pos)) { f.pos.value = pre.pos; f.pos.onchange(); } f.name.value = pre.name || ""; f.email.value = pre.email || ""; f.phone.value = pre.phone || ""; if (pre.ctc) f.ctc.value = String(pre.ctc);
     out.textContent = `Filled in from the recruitment tracker: ${pre.name}. Check the terms, then press Invite candidate.`; S.inviteFrom = pre.recId; }
+}
+// ---------- correcting onboarding details (CEO and HR Admin). Bank details and full Aadhaar are never collected. ----------
+const DFIELDS = [["fullName","Full name"],["fatherName","Father's / spouse's name"],["dob","Date of birth","date"],["gender","Gender"],["marital","Marital status"],["blood","Blood group"],["nationality","Nationality"],
+  ["mobile","Mobile"],["altMobile","Alternate mobile"],["email","Personal email"],["curAddr","Current address","area"],["curCity","City"],["curState","State"],["curPin","PIN"],
+  ["permAddr","Permanent address","area"],["permCity","Permanent city"],["permState","Permanent state"],["permPin","Permanent PIN"],["pan","PAN"],["aadhaar4","Aadhaar (last 4 digits only)"],["uan","UAN"],
+  ["emName","Emergency contact"],["emRelation","Relationship"],["emPhone","Emergency phone"],["eduLevel","Highest qualification"],["eduDegree","Degree"],["eduInst","Institute"],["eduYear","Year"],
+  ["prevCo","Last company"],["prevRole","Last designation"],["prevFrom","From"],["prevTo","To"]];
+function detailsEditor(title, cur, onSave, onClose){
+  const ins = {};
+  const grid = h("div", { class:"grid" }, ...DFIELDS.map(([k, label, type]) => { const el = type === "area" ? h("textarea", { rows:2 }) : h("input", { type: type === "date" ? "date" : "text" }); el.value = cur[k] == null ? "" : String(cur[k]); ins[k] = el; return h("label", { class:"f" }, label, el); }));
+  const why = h("input", { placeholder:"What was wrong? (kept in the record)", style:"flex:1;min-width:240px" });
+  return h("div", { class:"panel", style:"border:2px solid #E5C779" }, h("div", { class:"row between" }, h("h2", { text:title }), h("button", { class:"btn sm", onclick:onClose, text:"Close" })),
+    h("p", { class:"muted", style:"margin:0", text:"Correct only what was typed wrong. Every change is recorded with your name, the date and the fields changed." }), grid,
+    h("div", { class:"row" }, why, bbtn("Save corrections", async () => {
+      const next = { ...cur }, changed = [];
+      for (const [k, label] of DFIELDS) { let v = ins[k].value.trim(); if (k === "pan") v = v.toUpperCase(); if ((cur[k] == null ? "" : String(cur[k])) !== v) { next[k] = v; changed.push(label); } }
+      if (next.aadhaar4 && !/^\d{4}$/.test(next.aadhaar4)) throw new Error("Aadhaar: only the last 4 digits.");
+      if (next.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(next.pan)) throw new Error("PAN should look like ABCDE1234F.");
+      if (!changed.length) { toast("Nothing changed."); return; }
+      if (why.value.trim().length < 3) throw new Error("Write briefly what was wrong.");
+      await onSave(next, { at: Date.now(), by: S.me, byName: S.meName || "", fields: changed, note: why.value.trim().slice(0, 200) });
+      toast(`Saved: ${changed.join(", ")}`); onClose();
+    }, "primary")));
 }
 // ---------- recruitment tracker (CEO and HR Admin only) ----------
 const RSTAGES = [["applied","Applied"],["screened","Screened"],["int1","Interview 1"],["int2","Interview 2"],["selected","Selected"],["invited","Invited"],["joined","Joined"],["hold","On hold"],["rejected","Rejected"]];
@@ -559,7 +602,7 @@ async function boot(){
   if (!u) { $("#gate").hidden = false; $("#app").hidden = true; return; }
   const { data: mem } = await sb.from("members").select("role,name").eq("user_id", u.id).maybeSingle();
   if (!mem || !["owner","hr"].includes(mem.role)) { $("#gate").hidden = false; $("#app").hidden = true; $("#loginF").hidden = true; $("#gateMsg").textContent = "This console is only for the CEO and HR Admin. Your login doesn't have access."; return; }
-  S.me = u.id; S.role = mem.role; $("#who").textContent = (mem.role === "owner" ? "CEO" : "HR Admin") + " · " + (mem.name || u.email);
+  S.me = u.id; S.role = mem.role; S.meName = mem.name || ""; $("#who").textContent = (mem.role === "owner" ? "CEO" : "HR Admin") + " · " + (mem.name || u.email);
   $("#gate").hidden = true; $("#app").hidden = false; $("#main").replaceChildren(h("p", { class:"muted", text:"Loading…" }));
   try { await loadAll(); } catch (e) { $("#main").replaceChildren(h("div", { class:"panel", text:"Couldn't load: " + e.message })); return; }
   const v = location.hash.slice(1); go(VIEWS[v] ? v : "dash");
