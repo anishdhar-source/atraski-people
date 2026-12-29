@@ -287,7 +287,7 @@ function viewHire(m){
     if (c.stage === "loi_accepted") next = h("a", { class:"btn sm primary", href: APP + "#life", text:"Confirm joining in portal →" });
     if (c.stage === "joined") next = h("span", { class:"muted", text:"Appointment / engagement letter sent" });
     const filled = Object.values(c.details || {}).some(v => v != null && String(v).trim() !== "" && v !== false);
-    const edit = h("button", { class:"btn sm", style:"margin-top:4px", onclick: () => filled ? openCand(c) : openInvite(c), text: filled ? "Edit details" : "Edit invite" });
+    const edit = h("div", { class:"row", style:"gap:6px;margin-top:4px" }, h("button", { class:"btn sm", onclick: () => openInvite(c), text:"Edit invite" }), filled ? h("button", { class:"btn sm", onclick: () => openCand(c), text:"Edit details" }) : null);
     return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email }), edit), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
   };
   m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
@@ -308,14 +308,52 @@ function viewHire(m){
     edBox.scrollIntoView({ behavior:"smooth" });
   };
   const openInvite = c => {
-    edBox.replaceChildren(detailsEditor(`Edit invite: ${c.name}`, { name: c.name || "", email: c.email || "", phone: c.phone || "" }, async (next, log) => {
-      const cd = await getDoc("cand/" + c.cid); if (!cd) throw new Error("Candidate not found.");
-      need2(!["loi_sent","loi_accepted","joined"].includes(cd.stage), "The LOI has already gone out with these details.");
-      await setDoc("cand/" + c.cid, { ...cd, name: next.name || cd.name, email: (next.email || cd.email).toLowerCase(), phone: next.phone, edits: [...(cd.edits || []), log], history: [...(cd.history || []), { at: log.at, what: `Invite corrected by ${log.byName || "admin"}: ${log.fields.join(", ")}` }] });
-      await loadAll(); drawList();
-      if (log.fields.includes("Email")) return "Saved. The link isn't re-sent automatically: use Copy their link and send it to the new email.";
-    }, () => edBox.replaceChildren(), [["name","Name"],["email","Email"],["phone","Mobile"]]));
-    edBox.scrollIntoView({ behavior:"smooth" });
+    const locked = ["loi_sent","loi_accepted","joined","declined"].includes(c.stage);
+    const posOpts = S.positions.filter(p => p.status !== "closed" || p.pos === c.role);
+    const e = { name: h("input", { value: c.name || "" }), email: h("input", { type:"email", value: c.email || "" }), phone: h("input", { value: c.phone || "" }),
+      pos: h("select", null, ...(posByName(c.role) ? [] : [h("option", { value: c.role || "", text: c.role || "—" })]), ...posOpts.map(p => h("option", { value:p.pos, text:p.pos }))),
+      etype: h("select", null, ...LEVELS.map(([v, t]) => h("option", { value:v, text:t }))),
+      prob: h("select", null, ...PROBS.map(([v, t]) => h("option", { value:String(v), text:t }))),
+      tenure: h("select", null, ...[2, 3, 4, 6].map(n => h("option", { value:String(n), text:`${n} months` }))),
+      mgr: h("select", null, h("option", { value:"", text:"Not set" }), ...bosses().map(b => h("option", { value:b.id, text:`${b.name}${b.pos ? " · " + b.pos : ""}` }))),
+      base: h("select", null, ...offices().map(([v, t]) => h("option", { value:v, text:t }))),
+      ctc: h("input", { type:"number", value: c.ctc || "" }), join: h("input", { type:"date", value: c.join || "" }) };
+    e.pos.value = c.role || ""; e.etype.value = LEVELS.some(x => x[0] === c.etype) ? c.etype : (LEVELS.find(x => x[1] === c.level) || LEVELS.find(x => etOf(x[0]) === (c.etype || "employee")) || LEVELS[0])[0];
+    e.prob.value = String(c.probMonths ?? 6); e.tenure.value = String(c.tenure || 3); e.mgr.value = c.manager || ""; e.base.value = c.base || e.base.value;
+    const sync = () => { const emp = etOf(e.etype.value) === "employee"; e.prob.parentNode && (e.prob.parentNode.hidden = !emp); e.tenure.parentNode && (e.tenure.parentNode.hidden = emp); };
+    e.etype.onchange = sync;
+    const snap = () => Object.fromEntries(Object.entries(e).map(([k, el]) => [k, el.value])); const init = snap();
+    const L = (t, el) => h("label", { class:"f" }, t, el);
+    const why = h("input", { placeholder:"What was wrong? (kept in the record)", style:"flex:1;min-width:240px" });
+    const labels = { name:"Name", email:"Email", phone:"Mobile", role:"Position", etype:"Employment type", probMonths:"Probation", tenure:"Duration", manager:"Reports to", base:"Office", ctc:"CTC / stipend", join:"Joining date" };
+    const panel = h("div", { class:"panel", style:"border:2px solid #E5C779" }, h("div", { class:"row between" }, h("h2", { text:`Edit invite: ${c.name}` }), h("button", { class:"btn sm", onclick: () => edBox.replaceChildren(), text:"Close" })),
+      locked ? h("p", { class:"pill warn", text:"The LOI has already gone out with these terms, so they can't be changed here. Send back the LOI or raise a fresh one." }) :
+        h("p", { class:"muted", style:"margin:0", text: c.loiReq ? "An LOI is waiting for the CEO's release: it will use these updated terms." : "Everything set at the invite. The LOI is made from these terms. Every change is recorded with your name, the date and the fields changed." }),
+      h("div", { class:"grid" }, L("Name", e.name), L("Email", e.email), L("Mobile", e.phone), L("Position", e.pos), L("Employment type", e.etype), L("Probation", e.prob), L("Duration", e.tenure), L("Reports to", e.mgr), L("Office", e.base), L("Monthly CTC / stipend ₹", e.ctc), L("Joining date", e.join)),
+      locked ? null : h("div", { class:"row" }, why, bbtn("Save changes", async () => {
+        const cd = await getDoc("cand/" + c.cid); if (!cd) throw new Error("Candidate not found.");
+        if (["loi_sent","loi_accepted","joined","declined"].includes(cd.stage)) throw new Error("The LOI has already gone out with these terms.");
+        const p = posByName(e.pos.value), et = etOf(e.etype.value), email = e.email.value.trim().toLowerCase();
+        if (!e.name.value.trim()) throw new Error("Add the name."); if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error("Enter a valid email.");
+        const next = { name: e.name.value.trim(), email, phone: e.phone.value.trim(), role: e.pos.value, ...(p ? { dept: p.dept, company: p.company || cd.company } : {}),
+          etype: et, level: LEVELS.find(x => x[0] === e.etype.value)[1], probMonths: et === "employee" ? Number(e.prob.value) : 0, tenure: et === "employee" ? null : Number(e.tenure.value),
+          manager: e.mgr.value, base: e.base.value, ctc: Math.max(0, Math.round(Number(e.ctc.value) || 0)), join: e.join.value };
+        const now = snap(), touched = k => now[k] !== init[k], et0 = etOf(init.etype);
+        const keyOf = { name:"name", email:"email", phone:"phone", pos:"role", etype:"etype", mgr:"manager", base:"base", ctc:"ctc", join:"join" };
+        const changed = Object.keys(keyOf).filter(touched).map(k => keyOf[k]);
+        if (et === "employee" && (touched("prob") || et0 !== "employee")) changed.push("probMonths");
+        if (et !== "employee" && (touched("tenure") || et0 === "employee")) changed.push("tenure");
+        for (const k of Object.keys(next)) if (!changed.includes(k) && !(k === "level" && changed.includes("etype")) && !((k === "dept" || k === "company") && changed.includes("role")) && !((k === "probMonths" || k === "tenure") && changed.includes("etype"))) delete next[k];
+        if (!changed.length) { toast("Nothing changed."); return; }
+        if (why.value.trim().length < 3) throw new Error("Write briefly what was wrong.");
+        const b = p && S.bands[p.id]; if (b && b.max && next.ctc > b.max && !confirm(`${inr(next.ctc)} is above the band for this role (${inr(b.max)}). Continue?`)) return;
+        const log = { at: Date.now(), by: S.me, byName: S.meName || "", fields: changed.map(k => labels[k]), note: why.value.trim().slice(0, 200) };
+        await setDoc("cand/" + c.cid, { ...cd, ...next, edits: [...(cd.edits || []), log], history: [...(cd.history || []), { at: log.at, what: `Invite corrected by ${log.byName || "admin"}: ${log.fields.join(", ")}` }] });
+        await loadAll(); drawList(); edBox.replaceChildren();
+        toast(changed.includes("email") ? "Saved. Press Resend email to send the link to the new address." : `Saved: ${log.fields.join(", ")}`);
+      }, "primary")));
+    if (locked) panel.querySelectorAll("input,select").forEach(x => x.disabled = true);
+    edBox.replaceChildren(panel); sync(); edBox.scrollIntoView({ behavior:"smooth" });
   };
   const need2 = (c, msg) => { if (!c) throw new Error(msg); };
   const empSel = h("select", null, h("option", { value:"", text:"Pick an employee" }), ...active().slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(p => h("option", { value:p.id, text:p.name })));
