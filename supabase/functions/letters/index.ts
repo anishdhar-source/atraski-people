@@ -1,5 +1,5 @@
 // Atraski People: certificates and letters on request (internship completion, salary / employment, warning, NOC).
-// Issued by the CEO or HR Admin; the PDF goes to the employee's Drive folder (Letters) and is emailed to them.
+// Raised by the CEO or HR Admin into the Letter Desk queue; the CEO releases it from the Letter Desk.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import * as C from "./certs.ts";
 
@@ -38,42 +38,29 @@ async function caller(req: Request) {
   return { uid: data!.user!.id, role: (m && m.role) || "pending" };
 }
 
+// Letters are never sent from here any more: the request goes to the Letter Desk queue and reaches the employee only after the CEO releases it.
 async function issue(c: { uid: string; role: string }, b: Doc) {
-  need(c.role === "owner" || c.role === "hr", "Only the CEO or HR Admin can issue letters.", 403);
+  need(c.role === "owner" || c.role === "hr", "Only the CEO or HR Admin can raise letters.", 403);
   const what = String(b.what || ""); need(["ICC", "SAL", "WRN", "NOC"].includes(what), "Unknown letter.");
   const t = (v: unknown, n: number) => String(v || "").trim().slice(0, n), isD = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
   const uid = String(b.uid || "");
-  const [rolesDoc, ms, pol, pay, onb, hrd] = await Promise.all([getDoc("config/roles"), members(), getDoc("config/policy"), getDoc(`pay/${uid}`), getDoc(`onboard/${uid}`), getDoc(`hrdocs/${uid}`)]);
+  const [rolesDoc, ms, onb] = await Promise.all([getDoc("config/roles"), members(), getDoc(`onboard/${uid}`)]);
   const u = ((rolesDoc && rolesDoc.users) || {})[uid]; need(u, "Employee not found.", 404);
-  const m = ms.find(x => x.user_id === uid), f = (onb && onb.f) || {};
-  const office = ((pol && pol.offices) || []).find((x: any) => x.id === u.base);
-  const p: C.Person = { name: f.fullName || (m && m.name) || u.name || "Employee", role: u.pos || "Team member", dept: u.dept || "", company: u.company || "Atraski India",
-    etype: u.etype || "employee", location: office ? String(office.n).split(" · ")[0] : "", join: u.join || "", code: u.code || "", ctc: Number(pay && pay.salary) || 0, basic: u.basic, hra: u.hra };
-  const owner = ms.find(x => x.role === "owner"), s: C.Signer = { name: (owner && owner.name) || "Founder", title: "Founder & CEO", email: "hr@atraski.com" };
-  const date = C.todayIST(); let letter: C.Letter;
-  if (what === "ICC") {
-    need(p.etype === "intern", "The internship certificate is only for interns.");
-    letter = C.letterInternship(p, s, { ref: await nextRef("ICC"), date, from: isD(b.from) ? b.from : (p.join || date), to: isD(b.to) ? b.to : date, note: t(b.note, 600) });
-  } else if (what === "SAL") {
-    need(!b.showSalary || c.role === "owner", "Only the CEO can issue a certificate that shows salary.", 403);
-    need(!b.showSalary || p.ctc, "No salary is set for this employee yet.");
-    letter = C.letterSalaryCert(p, s, { ref: await nextRef(b.showSalary ? "SAL" : "EMP"), date, purpose: t(b.purpose, 120), showSalary: !!b.showSalary });
-  } else if (what === "WRN") {
+  const m = ms.find(x => x.user_id === uid), me = ms.find(x => x.user_id === c.uid), name = ((onb && onb.f) || {}).fullName || (m && m.name) || u.name || "Employee";
+  let fields: Doc;
+  if (what === "ICC") { need(u.etype === "intern", "The internship certificate is only for interns."); fields = { from: isD(b.from) ? b.from : u.join, to: isD(b.to) ? b.to : C.todayIST(), note: t(b.note, 600) }; }
+  else if (what === "SAL") { need(!b.showSalary || c.role === "owner", "Only the CEO can raise a certificate that shows salary.", 403); fields = { purpose: t(b.purpose, 120), showSalary: !!b.showSalary }; }
+  else if (what === "WRN") {
     const subject = t(b.subject, 120), details = t(b.details, 1500), expect = t(b.expect, 800);
     need(subject && details.length >= 20 && expect.length >= 10, "Write the subject, what happened (at least a sentence) and what you expect.");
-    letter = C.letterWarning(p, s, { ref: await nextRef("WRN"), date, subject, details, expect, respondBy: isD(b.respondBy) ? b.respondBy : C.addDays(date, 3) });
-  } else {
-    const purpose = t(b.purpose, 200); need(purpose.length >= 5, "Write what the NOC is for, e.g. \"applying for a passport\".");
-    letter = C.letterNoc(p, s, { ref: await nextRef("NOC"), date, purpose, to: t(b.to, 200) });
-  }
-  const ref = (letter.blocks[0].text || "").match(/Ref No: (\S+)/)?.[1] || "";
-  const path = (hrd && hrd.drivePath) || ["People", `${cleanName(p.name)} · ${uid.slice(0, 6)}`];
-  const pdf = await gas({ action: "letter", path: [...path, "Letters"], name: `${letter.title} ${ref} - ${cleanName(p.name)}`, company: "Atraski India · At Buzz", blocks: letter.blocks });
-  const life = (await getDoc(`life/${uid}`)) || {};
-  await putDoc(`life/${uid}`, { ...life, letters: [...(life.letters || []), { kind: letter.kind, title: letter.title, ref, blocks: letter.blocks, url: pdf.url, id: pdf.id, issuedAt: Date.now(), by: c.uid, needsAccept: false }] });
-  const to = f.email || (m && m.email) || "";
-  const sent = await mail(to, `${letter.title} – ${p.company}`, [`Dear ${esc(p.name.split(" ")[0])},`, `Your ${letter.title.toLowerCase()} (${ref}) is attached. A copy is also in Atraski People under My letters.`, `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], [pdf.id]);
-  return { ok: true, letter: { kind: letter.kind, title: letter.title, ref, url: pdf.url }, emailed: !!sent };
+    fields = { subject, details, expect, respondBy: isD(b.respondBy) ? b.respondBy : C.addDays(C.todayIST(), 3) };
+  } else { const purpose = t(b.purpose, 200); need(purpose.length >= 5, "Write what the NOC is for, e.g. \"applying for a passport\"."); fields = { purpose, addressedTo: t(b.to, 200) }; }
+  for (const k of Object.keys(fields)) if (fields[k] === "" || fields[k] === undefined) delete fields[k];
+  const title = what === "SAL" ? (fields.showSalary ? "Salary Certificate" : "Employment Certificate") : C.TITLE[what];
+  const id = Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+  const { error } = await admin.from("docs").upsert({ path: `hradmin/lq/q/${id}`, collection: "hradmin/lq/q", data: { id, kind: what, title, uid, name, fields, status: "pending", by: c.uid, byName: (me && me.name) || "", byRole: c.role, at: Date.now(), source: "letter request" } }, { onConflict: "path" });
+  if (error) throw error;
+  return { ok: true, queued: true, letter: { kind: what, title, ref: "", url: "" }, emailed: false };
 }
 
 Deno.serve(async req => {

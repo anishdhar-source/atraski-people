@@ -965,7 +965,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
       <label class="f" data-lt="WRN">What happened<textarea id="ltDetails" rows="3" placeholder="Dates and facts, e.g. Late on 3, 9, 15 and 18 December after two verbal reminders."></textarea></label>
       <label class="f" data-lt="WRN">What you expect from now on<textarea id="ltExpect" rows="2" placeholder="e.g. Punch in by 11:00 AM every working day."></textarea></label>
       <label class="f" data-lt="ICC">Remarks on the internship (optional)<textarea id="ltNote" rows="2" placeholder="Leave empty for the standard wording."></textarea></label>
-      <div class="row"><button class="btn primary" id="ltIssue" type="button">Issue and email</button><span class="muted" id="ltMsg" style="font-size:13px"></span></div>
+      <div class="row"><button class="btn primary" id="ltIssue" type="button">Send to CEO for release</button><span class="muted" id="ltMsg" style="font-size:13px"></span></div>
     </div>
     <div class="panel stack" id="arcPanel" hidden>
       <div class="row between"><div><span class="eyebrow">CEO and HR only · records from before Atraski People</span><h2>Past exits &amp; old settlements</h2></div><div class="row" id="arcPills"></div></div>
@@ -2957,7 +2957,7 @@ function candCard(c){
     const sel = h("select", null, h("option", { value:"", text: accs.length ? "Pick their account" : "They haven't signed up yet" }), ...accs.map(a => h("option", { value:a.id, selected: match && match.id === a.id, text:`${a.name || "—"} · ${a.email}${a.role !== "pending" ? " (" + a.role + ")" : ""}` })));
     const code = h("input", { placeholder:"Employee code (auto)", style:"width:150px" });
     card.append(h("div", { class:"meta", text:`LOI ${c.loi.ref} accepted ${dLong(ymd(new Date(c.loi.acceptedAt)))} as "${c.loi.signName}". On their joining day they sign up with ${c.email}; then confirm here.` }),
-      h("div", { class:"lrow" }, sel, code, busyBtn(key, "Confirm joining", async () => { if (!sel.value) { toast("Pick the account they signed up with."); return; } const jr = await srv({ op:"join", cid: c.cid, uid: sel.value, code: code.value.trim() }, r => `Joined as ${r.code}. ${r.letter ? r.letter.kind === "APT" ? "Appointment" : "Engagement" : ""} letter sent for acceptance.`, key);
+      h("div", { class:"lrow" }, sel, code, busyBtn(key, "Confirm joining", async () => { if (!sel.value) { toast("Pick the account they signed up with."); return; } const jr = await srv({ op:"join", cid: c.cid, uid: sel.value, code: code.value.trim() }, r => `Joined as ${r.code}. The appointment letter is prepared on the Letter Desk after 7 days and goes out when the CEO releases it.`, key);
           if (jr && c.probMonths != null && c.etype === "employee") { const jd = c.join && c.join <= S.today ? c.join : S.today, pm = Number(c.probMonths) || 0;   // probation chosen at invite (CEO Console)
             try { await db.doc("config/roles").update({ users: { [sel.value]: { ...(pm ? { probEnd: addMonthsD(jd, pm) } : { probEnd: jd, confirmed: jd }), ...(c.level ? { level: c.level } : {}) } } }); } catch {} }
           else if (jr && c.level) { try { await db.doc("config/roles").update({ users: { [sel.value]: { level: c.level } } }); } catch {} }
@@ -3036,7 +3036,7 @@ function exitCard(id, ex){
   if (canCirculate() && ex.stage === "nodues") card.append(fnfEditor(id, ex));
   if (canCirculate() && ex.stage === "fnf") { const d = h("input", { type:"date", value: S.today });
     card.append(h("div", { class:"lrow" }, h("span", { class:"meta", text:`F&F ${ex.fnf.ref}: net ${inr(ex.fnf.net)} · pay between ${dLong(ex.fnf.due)} and ${dLong(addDays(ex.lwd, 60))} (45–60 days after the last day)${S.today > addDays(ex.lwd, 60) ? " · OVERDUE" : ""}` }), ex.fnf.url ? h("a", { class:"btn sm", href: ex.fnf.url, target:"_blank", rel:"noopener", text:"Statement PDF" }) : null, h("span", { class:"meta", text:"Paid on" }), d,
-      busyBtn(key + "p", "Mark paid · issue letters · close access", () => { if (confirm("This issues the relieving letter and experience certificate, emails them, and closes their app access.")) srv({ op:"fnf_paid", uid:id, paidOn: d.value }, "Relieving letter and experience certificate sent. Access closed.", key + "p").then(r => { if (r && person(id).etype === "intern") srv({ op:"cert_issue", uid:id, what:"ICC", from: joinOf(id) || "", to: (S.exits[id] && S.exits[id].lwd) || "" }, "Internship completion certificate also issued"); }); }, "primary"))); }
+      busyBtn(key + "p", "Mark paid · close access", () => { if (confirm("This records the payment and closes their app access. The relieving letter and experience certificate go to the Letter Desk and reach them when the CEO releases them.")) srv({ op:"fnf_paid", uid:id, paidOn: d.value }, "Payment recorded and access closed. Relieving letter and experience certificate are waiting on the Letter Desk for the CEO.", key + "p").then(r => { if (r && person(id).etype === "intern") srv({ op:"cert_issue", uid:id, what:"ICC", from: joinOf(id) || "", to: (S.exits[id] && S.exits[id].lwd) || "" }, "Internship completion certificate also sent to the Letter Desk"); }); }, "primary"))); }
   if (ex.stage === "closed" && canCirculate()) card.append(h("div", { class:"lrow" }, ...[["Resignation ack", ex.ackUrl], ["No Dues", ex.ndc && ex.ndc.url], ["F&F", ex.fnf && ex.fnf.url], ["Relieving letter", ex.relieving && ex.relieving.url], ["Experience certificate", ex.experience && ex.experience.url]].filter(x => x[1]).map(([t, u]) => h("a", { class:"btn sm", href:u, target:"_blank", rel:"noopener", text:t }))));
   return card;
 }
@@ -3123,11 +3123,11 @@ function ltInit(){
       from: $("#ltFrom").value, to2: undefined, note: $("#ltNote").value.trim() };
     if (what === "ICC") body.to = $("#ltTo2").value;
     if (what === "SAL" && body.showSalary && !S.owner) { toast("Only the CEO can issue a certificate that shows salary."); return; }
-    if (what === "WRN" && !confirm(`Issue a formal warning letter to ${nameOf(uid)}? It is emailed to them and kept in their file.`)) return;
-    $("#ltIssue").disabled = true; $("#ltMsg").textContent = "Creating the PDF…";
-    const r = await srv(body, r => `${nameOf(uid)}: letter ${r && r.letter ? r.letter.ref : ""} issued and emailed`);
-    $("#ltIssue").disabled = false; $("#ltMsg").textContent = r && r.letter ? `Issued ${r.letter.ref}.` : "";
-    if (r && r.letter) { ["#ltPurpose","#ltTo","#ltSubject","#ltDetails","#ltExpect","#ltNote","#ltRespond"].forEach(q => { $(q).value = ""; }); window.open(r.letter.url, "_blank", "noopener"); }
+    if (what === "WRN" && !confirm(`Raise a formal warning letter for ${nameOf(uid)}? It goes to the Letter Desk and reaches them only after the CEO releases it.`)) return;
+    $("#ltIssue").disabled = true; $("#ltMsg").textContent = "Sending to the Letter Desk…";
+    const r = await srv(body, r => `${nameOf(uid)}: letter sent to the Letter Desk. It reaches them after the CEO releases it.`);
+    $("#ltIssue").disabled = false; $("#ltMsg").textContent = r && r.letter ? "Waiting for the CEO's release on the Letter Desk." : "";
+    if (r && r.letter) { ["#ltPurpose","#ltTo","#ltSubject","#ltDetails","#ltExpect","#ltNote","#ltRespond"].forEach(q => { $(q).value = ""; }); }
   };
   ltFill(); ltSync();
 }
@@ -3146,8 +3146,8 @@ function renderLife(){
   $("#lfProb").replaceChildren(...(due.length ? due.map(({ id, end }) => { const key = "p_" + id, months = h("select", { style:"width:auto" }, ...[1, 2, 3].map(m => h("option", { value:m, text:`${m} month${m > 1 ? "s" : ""}` }))), why = h("input", { placeholder:"Reasons and goals (for an extension or an end)", style:"flex:1;min-width:200px" });
       return h("div", { class:"lcard" }, h("div", { class:"lhead" }, h("div", null, h("div", { class:"lname", text: nameOf(id) }), h("div", { class:"lsub", text:`${person(id).pos || ""} · joined ${dLong(joinOf(id))} · probation ${end < S.today ? "ended" : "ends"} ${dLong(end)}${person(id).probExtended ? " (already extended once)" : ""}` })), h("span", { class:"pill " + (end < S.today ? "c-absent" : "c-pending"), text: end < S.today ? "Overdue" : probStage(end) })),
         h("div", { class: probRecOf(id) ? "meta" : "meta muted", style:"margin:4px 0", text: probRecText(id) + (mgrOf(id) ? "" : " (no reporting manager set)") }),
-        h("div", { class:"lrow" }, busyBtn(key, "Confirm · issue confirmation letter", () => srv({ op:"probation", uid:id, outcome:"confirm" }, "Confirmed. Confirmation letter sent.", key), "good"),
-          person(id).probExtended ? null : months, person(id).probExtended ? null : h("button", { class:"btn sm", type:"button", onclick: () => srv({ op:"probation", uid:id, outcome:"extend", months: Number(months.value), reason: why.value }, "Probation extended. Letter sent.", key), text:"Extend" }),
+        h("div", { class:"lrow" }, busyBtn(key, "Confirm · raise confirmation letter", () => srv({ op:"probation", uid:id, outcome:"confirm" }, "Confirmed. The confirmation letter is waiting on the Letter Desk for the CEO.", key), "good"),
+          person(id).probExtended ? null : months, person(id).probExtended ? null : h("button", { class:"btn sm", type:"button", onclick: () => srv({ op:"probation", uid:id, outcome:"extend", months: Number(months.value), reason: why.value }, "Probation extended. The letter is waiting on the Letter Desk for the CEO.", key), text:"Extend" }),
           h("button", { class:"btn sm bad", type:"button", onclick: () => { if (confirm(`End ${nameOf(id)}'s employment after probation with 15 days' notice?`)) srv({ op:"probation", uid:id, outcome:"end", reason: why.value || "Probation not confirmed" }, "Separation started with 15 days' notice.", key); }, text:"End" }), why)); })
     : [h("div", { class:"empty", text:"No probation reviews due in the next 30 days." })]));
   // exits
@@ -3158,7 +3158,7 @@ function renderLife(){
   $("#lfStaff").replaceChildren(...(staff.length ? staff.map(id => { const ls = ((S.lifes[id] || {}).letters || []).filter(l => ["APT","INT","TRN"].includes(l.kind)), last = ls[ls.length - 1], key = "a_" + id, p = person(id), miss = [!p.pos && "position", !joinOf(id) && "joining date", !(S.pay[id] && S.pay[id].salary) && "salary"].filter(Boolean);
       return h("div", { class:"item" }, h("div", { style:"flex:1;min-width:0" }, h("div", { style:"font-weight:600", text: nameOf(id) }), h("div", { class:"meta", text: last ? `${last.title} ${last.ref} · ${last.acceptedAt ? "accepted " + dLabel(ymd(new Date(last.acceptedAt))) : "waiting for them to accept"}` : miss.length ? `Set the ${miss.join(", ")} on Employee records first` : "No letter issued yet" })),
         last && last.blocks ? h("button", { class:"btn sm", type:"button", onclick: () => letterView(`${last.title} ${last.ref}`, last.blocks, last.acceptedAt ? `Accepted electronically by ${last.signName} on ${new Date(last.acceptedAt).toLocaleString("en-IN")}` : "") , text:"Read" }) : null,
-        busyBtn(key, last ? "Issue again" : "Issue letter", () => { if (miss.length) { toast(`Set the ${miss.join(", ")} first.`); return; } return srv({ op:"letter_issue", uid:id, what:"APPOINT" }, "Letter issued and emailed for acceptance", key); })); })
+        busyBtn(key, last ? "Raise again" : "Raise letter", () => { if (miss.length) { toast(`Set the ${miss.join(", ")} first.`); return; } return srv({ op:"letter_issue", uid:id, what:"APPOINT" }, "Sent to the Letter Desk. It reaches them after the CEO releases it.", key); })); })
     : [h("div", { class:"empty", text:"No one on the team yet." })]));
   const sep = $("#lfSep"); if (!sep.hidden && !sep.children.length) { const who = h("select", { style:"width:auto" }, h("option", { value:"", text:"Who?" }), ...teamIds().filter(id => id !== S.uid && !(S.exits[id] && !["withdrawn","closed"].includes(S.exits[id].stage))).map(id => h("option", { value:id, text: nameOf(id) }))),
       why = h("input", { placeholder:"Reason", style:"flex:1;min-width:180px" }), nd = h("input", { type:"number", min:"0", placeholder:"Notice days (auto)", style:"width:150px" });

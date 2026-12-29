@@ -54,6 +54,7 @@ details.add summary{cursor:pointer;font-weight:700}
 .node .t{font-weight:700;font-size:12.5px;line-height:1.25}.node .d{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
 .node .p{margin-top:4px;color:var(--ink)}.node .open{color:var(--warn);font-weight:600}.node.vacant{border-top-color:var(--warn);background:#FFFBF4}
 @media print{header,.noprint{display:none!important}body{background:#fff}main{padding:0;max-width:none}.panel{border:0;padding:0}.node{break-inside:avoid}@page{size:A3 landscape;margin:10mm}}
+.paper{background:#fff;border:1px solid #E3E7EF;border-radius:10px;padding:28px 32px;max-width:760px;font-size:14px;line-height:1.55;white-space:pre-line}.paper h3{text-align:center;letter-spacing:.04em;margin:14px 0}.paper h4{margin:14px 0 4px}.paper table td{padding:3px 10px 3px 0;border:0}.paper table td:first-child{color:#5D667C;width:40%}
 </style>
 </head>
 <body>
@@ -72,7 +73,7 @@ details.add summary{cursor:pointer;font-weight:700}
 <header>
   <div class="mark">CEO</div><div><b>CEO Console</b><div style="font-size:11px">Atraski · At Buzz</div></div>
   <nav id="nav">
-    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="rec">Recruitment</button><button data-v="hire">Hiring</button><button data-v="letters">Letters</button><button data-v="reg">Register</button><button data-v="sig">Requests</button>
+    <button data-v="dash">Overview</button><button data-v="pos">Positions</button><button data-v="org">Organogram</button><button data-v="rec">Recruitment</button><button data-v="hire">Hiring</button><button data-v="letters">Letter Desk</button><button data-v="reg">Register</button><button data-v="sig">Requests</button>
   </nav>
   <span class="sp"></span><span class="who" id="who"></span><a href="../">Open portal</a><a href="#" id="logout">Sign out</a>
 </header>
@@ -111,7 +112,7 @@ async function call(body){
 }
 async function loadAll(){
   const [pos, roles, bands, policy, cands, life, oc, preq] = await Promise.all([getDoc("hradmin/positions"), getDoc("config/roles"), getDoc("hradmin/bands"), getDoc("config/policy"), listDocs("cand"), listDocs("life"), getDoc("config/orgchart"), listDocs("payreq")]);
-  S.rec = (await listDocs("hradmin/rec/c")).map(d => ({ id: d.path.split("/")[3], ...d.data })); S.recMeta = await getDoc("hradmin/recsync");
+  S.rec = (await listDocs("hradmin/rec/c")).map(d => ({ id: d.path.split("/")[3], ...d.data })); S.recMeta = await getDoc("hradmin/recsync"); S.lq = (await listDocs("hradmin/lq/q")).map(d => d.data);
   S.orgPub = oc || { visible:false }; S.payreq = preq.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
   S.positions = (pos && pos.list) || []; S.ppl = (roles && roles.users) || {}; S.bands = bands || {}; S.policy = policy || {};
   S.cands = cands.map(d => ({ cid: d.path.split("/")[1], ...d.data })); S.life = life.map(d => ({ uid: d.path.split("/")[1], ...d.data }));
@@ -405,34 +406,105 @@ function bosses(){ const list = active().slice().sort((a, b) => a.name.localeCom
 function managerFor(p){ const boss = posByName(p.reports); if (!boss) return null; return holders(boss)[0] || null; }
 function copy(t){ navigator.clipboard.writeText(t).then(() => toast("Copied"), () => prompt("Copy this:", t)); }
 
-const LTYPES = [["SAL","Salary / employment certificate"],["NOC","No-objection certificate (NOC)"],["WRN","Warning letter"],["ICC","Internship completion certificate"]];
+// ---------- Letter Desk: fixed templates, record data filled in, CEO releases ----------
+const LKINDS = [["APT","Appointment / internship / traineeship letter"],["CNF","Probation confirmation letter"],["EXT","Probation extension letter"],["INC","Increment / salary revision letter"],
+  ["PRO","Promotion / role change letter"],["SAL","Salary / employment certificate"],["ADR","Address proof letter"],["NOC","No objection certificate (NOC)"],["WRN","Warning letter"],
+  ["SCN","Show cause notice"],["TRM","Termination letter"],["RSA","Resignation acceptance letter"],["NDC","No dues certificate"],["RL","Relieving letter"],["EXP","Experience certificate"],["ICC","Internship completion certificate"]];
+const LK = Object.fromEntries(LKINDS);
+// [key, label, type, placeholder]; type: text | date | num | area | check | sel:<a|b>
+const LFIELDS = {
+  APT: [["role","Designation","text"],["dept","Department","text"],["join","Date of joining","date"],["location","Place of posting","text"],["manager","Reporting manager","text"],["ctc","Monthly gross / stipend (₹)","num"],["probMonths","Probation (months, full-time only)","num"],["tenure","Duration (months, intern/trainee only)","num"]],
+  CNF: [["effective","Confirmed with effect from","date"]],
+  EXT: [["until","Probation extended until","date"],["reason","Reasons and goals for the extended period","area"]],
+  INC: [["effective","Effective from","date"],["oldCtc","Current monthly gross (₹)","num"],["newCtc","Revised monthly gross (₹)","num"]],
+  PRO: [["promotion","Type","sel:promotion|role change"],["effective","Effective from","date"],["newRole","New designation","text"],["newDept","Department","text"],["newManager","Reporting manager","text"],["newCtc","Revised monthly gross (₹, optional)","num"]],
+  SAL: [["purpose","Purpose","text","e.g. home loan with HDFC Bank"],["addressedTo","Addressed to (optional)","text"],["showSalary","Show salary (CEO only)","check"]],
+  ADR: [["address","Address as per records","area"],["purpose","Purpose","text","e.g. opening a bank account"],["addressedTo","Addressed to (optional)","text"]],
+  NOC: [["purpose","The company has no objection to them…","text","e.g. applying for a passport"],["addressedTo","Addressed to (optional)","text"]],
+  WRN: [["subject","Subject","text"],["respondBy","Reply by","date"],["details","What happened (with dates)","area"],["expect","What we expect from now on","area"]],
+  SCN: [["subject","Subject","text"],["respondBy","Reply by","date"],["details","What has come to the management's notice","area"]],
+  TRM: [["lastDay","Last day of employment","date"],["reason","Reason","area"],["noticeTerms","Notice terms","text","e.g. 15 days' salary paid in lieu of notice"]],
+  RSA: [["resignedOn","Resignation dated","date"],["lwd","Last working day","date"]],
+  NDC: [["lwd","Last working day","date"]],
+  RL: [["lwd","Last working day","date"]],
+  EXP: [["lwd","Last working day","date"],["conduct","Line on their work (optional)","area"]],
+  ICC: [["from","Internship from","date"],["to","Internship to","date"],["note","Line on their work (optional)","area"]] };
+async function lcall(body){ const { data } = await sb.auth.getSession(); const r = await fetch(SB_URL + "/functions/v1/letterdesk", { method:"POST", headers:{ "Content-Type":"application/json", apikey: SB_KEY, Authorization: "Bearer " + data.session.access_token }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.error || "The server answered " + r.status); return j; }
+function paper(letter){
+  return h("div", { class:"paper" }, ...letter.blocks.map(b => b.t === "title" ? h("h3", { text:b.text }) : b.t === "h" ? h("h4", { text:b.text }) : b.t === "kv" ? h("table", null, h("tbody", null, ...b.rows.map(([k, v]) => h("tr", null, h("td", { text:k }), h("td", { text:v })))))
+    : b.t === "note" ? h("p", { class:"muted", style:"font-size:12px", text:b.text }) : h("p", { text:b.text })));
+}
+async function prefill(kind, uid){
+  const p = S.ppl[uid] || {}, f = {}, today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const pay = await getDoc("pay/" + uid).catch(() => null), sal = pay && pay.salary ? Number(pay.salary) : "";
+  const pm = p.probEnd && p.join ? Math.round((new Date(p.probEnd) - new Date(p.join)) / (30.44 * 864e5)) : 6;
+  if (kind === "APT") Object.assign(f, { role:p.pos || "", dept:p.dept || "", join:p.join || "", ctc:sal, probMonths: p.etype === "employee" || !p.etype ? pm : "", tenure: p.etype === "intern" || p.etype === "trainee" ? (p.tenure || 3) : "" });
+  if (kind === "CNF") f.effective = p.probEnd || today;
+  if (kind === "INC") f.oldCtc = sal;
+  if (kind === "PRO") Object.assign(f, { promotion:"promotion", newDept:p.dept || "" });
+  if (kind === "ICC") Object.assign(f, { from:p.join || "", to:today });
+  if (["NDC","RL","EXP","RSA"].includes(kind)) f.lwd = p.lwd || "";
+  return f;
+}
 function viewLetters(m){
-  const emp = h("select", null, h("option", { value:"", text:"Pick the person" }), ...active().sort((a, b) => a.name.localeCompare(b.name)).map(p => h("option", { value:p.id, text:`${p.name}${p.pos ? " · " + p.pos : ""}` })));
-  const what = h("select", null, ...LTYPES.map(([v, t]) => h("option", { value:v, text:t })));
-  const F = { purpose: h("input", { placeholder:"e.g. home loan application with HDFC Bank" }), to: h("input", { placeholder:"Addressed to (optional), e.g. Regional Passport Office" }), show: h("input", { type:"checkbox" }),
-    subject: h("input", { placeholder:"e.g. Repeated late arrival" }), respond: h("input", { type:"date" }), details: h("textarea", { placeholder:"What happened, with dates" }), expect: h("textarea", { placeholder:"What you expect from now on" }),
-    from: h("input", { type:"date" }), to2: h("input", { type:"date" }), note: h("input", { placeholder:"One line on their work (optional)" }) };
-  const rows = { SAL: [h("label", { class:"f" }, "Purpose", F.purpose), isCEO() ? h("label", { class:"f row", style:"align-items:center" }, F.show, "Show salary (CEO only). Unticked = employment certificate") : null],
-    NOC: [h("label", { class:"f" }, "Purpose", F.purpose), h("label", { class:"f" }, "Addressed to", F.to)],
-    WRN: [h("label", { class:"f" }, "Subject", F.subject), h("label", { class:"f" }, "Reply by", F.respond), h("label", { class:"f", style:"grid-column:1/-1" }, "What happened", F.details), h("label", { class:"f", style:"grid-column:1/-1" }, "What we expect", F.expect)],
-    ICC: [h("label", { class:"f" }, "From", F.from), h("label", { class:"f" }, "To", F.to2), h("label", { class:"f", style:"grid-column:1/-1" }, "Note", F.note)] };
-  const box = h("div", { class:"grid" });
-  const sync = () => { box.replaceChildren(...(rows[what.value] || []).filter(Boolean)); const p = S.ppl[emp.value]; if (what.value === "ICC" && p) { F.from.value = F.from.value || p.join || ""; } };
-  what.onchange = sync; emp.onchange = sync; sync();
-  const res = h("div", { class:"muted" });
-  const issue = bbtn("Issue and email", async () => {
-    if (!emp.value) throw new Error("Pick the person."); const w = what.value, p = S.ppl[emp.value];
-    if (w === "WRN" && !confirm(`Send a warning letter to ${p.name}? It is saved to their file and emailed to them.`)) return;
-    const r = await call({ op:"cert_issue", uid: emp.value, what: w, purpose: F.purpose.value.trim(), to: w === "ICC" ? F.to2.value : F.to.value.trim(), showSalary: isCEO() && F.show.checked, subject: F.subject.value.trim(), respondBy: F.respond.value, details: F.details.value.trim(), expect: F.expect.value.trim(), from: F.from.value, note: F.note.value.trim() });
-    res.replaceChildren(`${r.letter.title} ${r.letter.ref} issued${r.emailed ? " and emailed" : ""}. `, r.letter.url ? h("a", { href:r.letter.url, target:"_blank", rel:"noopener", text:"Open PDF" }) : "");
-    Object.values(F).forEach(x => { if (x.type === "checkbox") x.checked = false; else x.value = ""; }); await loadAll();
-  }, "primary");
-  const auto = [["Letter of intent (LOI)","Hiring tab: issued when a candidate's details are in; they e-sign it."],["Appointment / internship / traineeship letter","Sent automatically when you confirm joining; they accept it in the portal."],["Probation confirmation or extension","Portal → Hiring & exits, from the probation reminder."],["Appraisal / increment letter","Portal → Reviews, when an appraisal is approved."],["Resignation acknowledgement, No Dues, F&F statement, relieving and experience letters","Portal → Hiring & exits → the person's exit. Interns also get the completion certificate automatically at F&F."]];
-  m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Letters hub" }), h("h2", { text:"Issue a letter on request" })),
-      h("p", { class:"muted", style:"margin:0", text:"Each letter gets a reference number, is saved as a PDF in the person's Drive folder, emailed to them, and shown under My letters in their portal." }),
-      h("div", { class:"grid" }, h("label", { class:"f" }, "Person", emp), h("label", { class:"f" }, "Letter", what)), box, h("div", { class:"row" }, issue), res),
-    h("div", { class:"panel" }, h("h2", { text:"Letters the system issues by itself" }),
-      h("table", null, h("tbody", null, ...auto.map(([a, b]) => h("tr", null, h("td", { style:"font-weight:600;width:40%", text:a }), h("td", { class:"muted", text:b })))))));
+  const D = S.ld || (S.ld = { kind:"APT", uid:"", f:{}, special:"" });
+  const q = (S.lq || []).slice().sort((a, b) => b.at - a.at), pend = q.filter(x => x.status === "pending");
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10), wk = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), recent = new Date(Date.now() - 75 * 864e5).toISOString().slice(0, 10);
+  const hasApt = uid => ((S.life.find(l => l.uid === uid) || {}).letters || []).some(l => ["APT","INT","TRN"].includes(l.kind)) || q.some(x => x.uid === uid && x.kind === "APT" && ["pending","released"].includes(x.status));
+  const due = active().filter(p => p.join && p.join <= wk && p.join >= recent && !hasApt(p.id));
+  const out = h("div");
+  m.append(h("div", null, h("div", { class:"eyebrow", text:"Letter Desk" }), h("h1", { text:"Every letter, one format, your release" }),
+    h("p", { class:"muted", style:"margin:4px 0 0", text: isCEO() ? "Fill in or check the details, preview, and release. HR Admin's letters wait here for you; nothing reaches an employee until you release it." : "Fill in the details and send the letter to the CEO. It reaches the employee only after the CEO releases it." })));
+  // queue
+  m.append(h("div", { class:"panel" }, h("h2", { text:`Waiting for the CEO's release (${pend.length})` }),
+    pend.length ? h("table", null, h("thead", null, h("tr", null, ...["Letter","Employee","Raised by","When",""].map(t => h("th", { text:t })))), h("tbody", null, ...pend.map(x => h("tr", null,
+      h("td", { text:x.title || LK[x.kind] }), h("td", { text:x.name }), h("td", { text:`${x.byName || "—"}${x.byRole === "hr" ? " (HR Admin)" : x.byRole === "owner" ? " (CEO)" : ""}${x.source && x.source !== "desk" ? " · " + x.source : ""}` }),
+      h("td", { text:new Date(x.at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) }),
+      h("td", null, h("div", { class:"row" }, bbtn("Open", async () => { Object.assign(D, { kind:x.kind, uid:x.uid, f:{ ...x.fields }, special:x.fields.special || "", qid:x.id }); go("letters"); }),
+        isCEO() ? null : (x.by === S.me ? bbtn("Withdraw", async () => { await lcall({ op:"reject", id:x.id }); await loadAll(); go("letters"); }) : null)))))))
+    : h("p", { class:"muted", text:"Nothing waiting." })));
+  if (due.length) m.append(h("div", { class:"panel" }, h("h2", { text:"Appointment letters due (7 days after joining)" }),
+    h("table", null, h("tbody", null, ...due.map(p => h("tr", null, h("td", { text:p.name }), h("td", { class:"muted", text:`${p.pos || ""} · joined ${p.join}` }),
+      h("td", null, bbtn("Prepare", async () => { Object.assign(D, { kind:"APT", uid:p.id, f: await prefill("APT", p.id), special:"", qid:null }); go("letters"); }))))))));
+  // form
+  const emp = h("select", null, h("option", { value:"", text:"Pick the employee" }), ...active().sort((a, b) => a.name.localeCompare(b.name)).map(p => h("option", { value:p.id, text:`${p.name}${p.pos ? " · " + p.pos : ""}` })));
+  const kind = h("select", null, ...LKINDS.map(([v, t]) => h("option", { value:v, text:t })));
+  if (D.uid && !active().some(p => p.id === D.uid) && S.ppl[D.uid]) emp.append(h("option", { value:D.uid, text:`${S.ppl[D.uid].name || "Former employee"} (left)` }));
+  emp.value = D.uid; kind.value = D.kind;
+  const inputs = {};
+  const fields = (LFIELDS[D.kind] || []).filter(([k]) => !(k === "showSalary" && !isCEO())).map(([k, label, type, ph]) => {
+    let el; const v = D.f[k] ?? "";
+    if (type === "area") el = h("textarea", { placeholder: ph || "" }); else if (type === "check") el = h("input", { type:"checkbox" });
+    else if (type && type.startsWith("sel:")) el = h("select", null, ...type.slice(4).split("|").map(o => h("option", { value:o, text:o[0].toUpperCase() + o.slice(1) })));
+    else el = h("input", { type: type === "date" ? "date" : type === "num" ? "number" : "text", placeholder: ph || "" });
+    if (type === "check") el.checked = !!v; else el.value = v;
+    inputs[k] = [el, type];
+    return h("label", { class:"f" + (type === "check" ? " row" : ""), style: type === "area" ? "grid-column:1/-1" : (type === "check" ? "align-items:center" : null) }, ...(type === "check" ? [el, label] : [label, el]));
+  });
+  const special = h("textarea", { placeholder:"Anything specific to this person or position. It prints under \"Specific terms\". Leave empty if none." }); special.value = D.special || "";
+  const read = () => { const f = {}; if (D.qid && D.kind === "NDC" && Array.isArray(D.f.signoffs)) f.signoffs = D.f.signoffs; for (const [k, [el, type]] of Object.entries(inputs)) { if (type === "check") { if (el.checked) f[k] = true; } else if (el.value !== "") f[k] = type === "num" ? Number(el.value) : k === "promotion" ? el.value === "promotion" : el.value; } if (special.value.trim()) f.special = special.value.trim(); return f; };
+  const keep = () => { D.f = read(); D.special = special.value; if (D.f.promotion !== undefined) D.f.promotion = D.f.promotion ? "promotion" : "role change"; };
+  emp.onchange = async () => { keep(); D.uid = emp.value; D.qid = null; if (D.uid) D.f = await prefill(D.kind, D.uid); go("letters"); };
+  kind.onchange = async () => { keep(); D.kind = kind.value; D.qid = null; D.f = D.uid ? await prefill(D.kind, D.uid) : {}; go("letters"); };
+  const pv = h("div");
+  const need = () => { if (!emp.value) throw new Error("Pick the employee."); };
+  const preview = bbtn("Preview", async () => { need(); keep(); const r = await lcall({ op:"preview", uid:emp.value, kind:D.kind, fields:read() }); pv.replaceChildren(h("h2", { text:"Preview" }), paper(r.letter)); pv.scrollIntoView({ behavior:"smooth" }); });
+  const reset = () => { Object.assign(D, { f:{}, special:"", qid:null }); };
+  const actions = [preview];
+  if (D.qid) {
+    if (isCEO()) actions.push(bbtn("Release to employee", async () => { need(); if (!confirm(`Release this ${LK[D.kind].toLowerCase()} to ${S.ppl[emp.value].name}? It is saved to their Drive folder, emailed to them and shown in their portal.`)) return; const r = await lcall({ op:"release", id:D.qid, fields:read() }); toast(`Released · ${r.ref}${r.emailed ? " · emailed" : ""}`); reset(); await loadAll(); go("letters"); }, "primary"),
+      bbtn("Send back", async () => { const n = prompt("Note for the person who raised it (optional)") ?? null; if (n === null) return; await lcall({ op:"reject", id:D.qid, note:n }); toast("Sent back"); reset(); await loadAll(); go("letters"); }, "bad"));
+  } else if (isCEO()) actions.push(bbtn("Release to employee", async () => { need(); if (!confirm(`Release this ${LK[D.kind].toLowerCase()} to ${S.ppl[emp.value].name}? It is saved to their Drive folder, emailed to them and shown in their portal.`)) return; const r = await lcall({ op:"submit", uid:emp.value, kind:D.kind, fields:read(), release:true }); toast(`Released · ${r.ref}${r.emailed ? " · emailed" : ""}`); reset(); await loadAll(); go("letters"); }, "primary"),
+      bbtn("Save for later", async () => { need(); await lcall({ op:"submit", uid:emp.value, kind:D.kind, fields:read() }); toast("Saved in the queue"); reset(); await loadAll(); go("letters"); }));
+  else actions.push(bbtn("Send to CEO for release", async () => { need(); await lcall({ op:"submit", uid:emp.value, kind:D.kind, fields:read() }); toast("Sent to the CEO. The employee sees it only after release."); reset(); await loadAll(); go("letters"); }, "primary"));
+  m.append(h("div", { class:"panel" }, h("h2", { text: D.qid ? "Review the letter" : "Raise a letter" }),
+    h("div", { class:"grid" }, h("label", { class:"f" }, "Employee", emp), h("label", { class:"f" }, "Letter", kind)),
+    D.uid ? h("div", { class:"grid" }, ...fields, h("label", { class:"f", style:"grid-column:1/-1" }, "Specific terms (optional)", special)) : h("p", { class:"muted", text:"Pick the employee; their details fill in from the records." }),
+    h("div", { class:"row" }, ...actions), pv));
+  const done = q.filter(x => x.status !== "pending").slice(0, 25);
+  if (done.length) m.append(h("div", { class:"panel" }, h("h2", { text:"Recent letters" }), h("table", null, h("tbody", null, ...done.map(x => h("tr", null,
+    h("td", { text:x.title || LK[x.kind] }), h("td", { text:x.name }), h("td", { text: x.status === "released" ? `Released ${x.ref || ""}` : x.status === "returned" ? "Sent back" + (x.note ? ": " + x.note : "") : "Withdrawn" }),
+    h("td", null, x.url ? h("a", { href:x.url, target:"_blank", rel:"noopener", text:"PDF" }) : null)))))));
 }
 
 function viewRegister(m){

@@ -16,7 +16,7 @@ async function getDoc(path: string): Promise<Doc | null> { const { data, error }
 async function listDocs(collection: string): Promise<{ path: string; data: Doc }[]> { const { data, error } = await admin.from("docs").select("path,data").eq("collection", collection); if (error) throw error; return data || []; }
 const isObj = (v: unknown) => v && typeof v === "object" && !Array.isArray(v);
 function merge(a: any, b: any): any { if (isObj(a) && isObj(b)) { const o = { ...a }; for (const k of Object.keys(b)) o[k] = b[k] === undefined ? a[k] : merge(a[k], b[k]); return o; } return b; }
-async function putDoc(path: string, data: Doc) { const { error } = await admin.from("docs").upsert({ path, collection: path.split("/")[0], data }, { onConflict: "path" }); if (error) throw error; }
+async function putDoc(path: string, data: Doc) { const { error } = await admin.from("docs").upsert({ path, collection: path.replace(/\/[^/]+$/, ""), data }, { onConflict: "path" }); if (error) throw error; }
 async function patchDoc(path: string, patch: Doc) { const cur = (await getDoc(path)) || {}; const next = merge(cur, patch); await putDoc(path, next); return next; }
 
 // ---------- settings, people ----------
@@ -245,9 +245,8 @@ async function opJoin(c: Caller, b: Doc) {
   if (cd!.ctc) await patchDoc(`pay/${uid}`, { salary: cd!.ctc, cycle: cd!.etype === "intern" ? "15" : "10" });
   await patchDoc(`cand/${b.cid}`, { stage: "joined", uid, joinedAt: nowMs(), history: [...(cd!.history || []), { at: nowMs(), what: `Joined as ${code}` }] });
   await putDoc(`life/${uid}`, merge((await getDoc(`life/${uid}`)) || {}, { cid: cd!.cid, joinedAt: nowMs() }));
-  // 4) appointment / internship / traineeship letter
-  const issued = await issueLetter(uid, "APPOINT");
-  return { ok: true, uid, code, letter: issued };
+  // 4) the appointment / internship / traineeship letter is raised on the Letter Desk 7 days after joining and released by the CEO
+  return { ok: true, uid, code, letter: null };
 }
 async function nextCode(r: Record<string, any>) {
   let max = 0; for (const u of Object.values(r) as any[]) { const m = String(u.code || "").match(/(\d+)\s*$/); if (m) max = Math.max(max, Number(m[1])); }
@@ -257,25 +256,24 @@ async function nextCode(r: Record<string, any>) {
 // =====================================================================================
 // Letters to employees (issue → employee accepts in the app)
 // =====================================================================================
-async function issueLetter(uid: string, what: "APPOINT" | "CNF" | "EXT", extra: Doc = {}) {
-  const { p, email } = await personOf(uid), s = await signer(), date = L.todayIST();
-  let letter: L.Letter;
-  if (what === "APPOINT") { const kind = p.etype === "intern" ? "INT" : p.etype === "trainee" ? "TRN" : "APT"; letter = L.letterAppointment(p, s, { ref: await nextRef(kind), date }); }
-  else if (what === "CNF") letter = L.letterConfirmation(p, s, { ref: await nextRef("CNF"), date, from: extra.from || date });
-  else letter = L.letterExtension(p, s, { ref: await nextRef("EXT"), date, until: extra.until, reason: extra.reason || "" });
-  const ref = (letter.blocks[0].text || "").match(/Ref No: (\S+)/)?.[1] || "";
-  const path = await folderFor(uid, p.name);
-  const pdf = await pdfLetter([...path, "Letters"], `${letter.title} ${ref} - ${cleanName(p.name)}`, letter);
-  const life = (await getDoc(`life/${uid}`)) || {}, letters = [...(life.letters || []), { kind: letter.kind, title: letter.title, ref, blocks: letter.blocks, url: pdf.url, id: pdf.id, issuedAt: nowMs(), needsAccept: ["APT", "INT", "TRN"].includes(letter.kind) }];
-  await putDoc(`life/${uid}`, { ...life, letters });
-  if (what === "APPOINT") await patchDoc(`hrdocs/${uid}`, { items: { appointment: { url: pdf.url, status: "received", at: nowMs(), by: "system", file: letter.title } } });
-  await mail(email, `${letter.title} – ${p.company}`, [`Dear ${esc(p.name.split(" ")[0])},`, `Your ${letter.title.toLowerCase()} is attached${["APT","INT","TRN"].includes(letter.kind) ? ". Please read it and accept it in Atraski People (My onboarding)." : "."}`, `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], [pdf.id]);
-  return { kind: letter.kind, ref, url: pdf.url };
+// Letters are never sent from here: they wait on the Letter Desk (hradmin/lq/q) until the CEO releases them.
+async function queueLetter(uid: string, kind: string, fields: Doc, c: Caller | null, source: string) {
+  const { p } = await personOf(uid);
+  const title = kind === "APT" ? (p.etype === "intern" ? "Internship Letter" : p.etype === "trainee" ? "Traineeship Letter" : "Appointment Letter")
+    : ({ CNF: "Confirmation Letter", EXT: "Probation Extension Letter", RSA: "Resignation Acceptance Letter", NDC: "No Dues Certificate", RL: "Relieving Letter", EXP: "Experience Certificate" } as Record<string, string>)[kind] || kind;
+  const id = nowMs().toString(36) + randHex(3);
+  await putDoc(`hradmin/lq/q/${id}`, { id, kind, title, uid, name: p.name, fields, status: "pending", by: c ? c.uid : "system", byName: c ? c.name : "Atraski People", byRole: c ? c.role : "system", at: nowMs(), source });
+  return { kind, title, ref: "", url: "", queued: true };
+}
+async function issueLetter(uid: string, what: "APPOINT" | "CNF" | "EXT", extra: Doc = {}, c: Caller | null = null) {
+  const kind = what === "APPOINT" ? "APT" : what;
+  const fields = what === "CNF" ? { effective: extra.from } : what === "EXT" ? { until: extra.until, reason: extra.reason } : {};
+  return await queueLetter(uid, kind, fields, c, what === "APPOINT" ? "letter request" : "probation review");
 }
 async function opLetterIssue(c: Caller, b: Doc) {
   need(isCEO(c), "Only the CEO can issue letters.", 403);
   need(["APPOINT"].includes(b.what), "Unknown letter.");
-  return { ok: true, letter: await issueLetter(b.uid, b.what) };
+  return { ok: true, letter: await issueLetter(b.uid, b.what, {}, c) };
 }
 async function opLetterAccept(c: Caller, b: Doc) {
   const life = await getDoc(`life/${c.uid}`); need(life && life.letters && life.letters[b.idx], "Letter not found.", 404);
@@ -303,14 +301,14 @@ async function opProbation(c: Caller, b: Doc) {
   const today = L.todayIST();
   if (b.outcome === "confirm") {
     await patchDoc("config/roles", { users: { [b.uid]: { confirmed: today, probEnd: today } } });
-    return { ok: true, letter: await issueLetter(b.uid, "CNF", { from: today }) };
+    return { ok: true, letter: await issueLetter(b.uid, "CNF", { from: today }, c) };
   }
   if (b.outcome === "extend") {
     const months = Math.min(3, Math.max(1, Number(b.months) || 1)), r = await roles(), u = r[b.uid] || {};
     const until = L.addMonths(u.probEnd || L.addMonths(u.join || today, 6), months);
     need(String(b.reason || "").trim().length >= 10, "Write the reasons and goals for the extension.");
     await patchDoc("config/roles", { users: { [b.uid]: { probEnd: until, probExtended: true } } });
-    return { ok: true, letter: await issueLetter(b.uid, "EXT", { until, reason: b.reason }) };
+    return { ok: true, letter: await issueLetter(b.uid, "EXT", { until, reason: b.reason }, c) };
   }
   if (b.outcome === "end") return await startExit(b.uid, { by: "company", reason: String(b.reason || "Probation not confirmed"), noticeDays: 15 });
   throw new Fail("Unknown outcome.");
@@ -338,11 +336,10 @@ async function startExit(uid: string, o: { by: "employee" | "company"; reason: s
   await putDoc(`exit/${uid}`, ex);
   const { p, email } = await personOf(uid), s = await signer(), ms = await members();
   const mgr = u.manager ? ms.find(x => x.user_id === u.manager) : null, ceo = ms.find(x => x.role === "owner");
-  const letter = L.letterResignationAck(p, s, { date: start, resigned: start, notice, lwd });
-  let pdfId: string | null = null;
-  try { const pdf = await pdfLetter([...(await folderFor(uid, p.name)), "Exit"], `Resignation acknowledgement - ${cleanName(p.name)}`, letter); pdfId = pdf.id; await patchDoc(`exit/${uid}`, { ackUrl: pdf.url }); } catch (e) { console.error(e); }
-  await mail(email, `Resignation acknowledged – last working day ${L.dmy(lwd)}`, [`Dear ${esc(p.name.split(" ")[0])},`, `We've received your resignation. Your notice period is <b>${notice} day${notice === 1 ? "" : "s"}</b> and your last working day is <b>${L.dmy(lwd)}</b> (ATR-HR-10).`,
-    "Please submit your handover in Atraski People at least 5 working days before your last working day. Paid leave isn't taken during notice.", `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], pdfId ? [pdfId] : [], [mgr && mgr.email, ceo && ceo.email].filter(Boolean).join(",") || undefined);
+  // the resignation acceptance letter waits on the Letter Desk for the CEO's release; this email is only a receipt
+  if (o.by === "employee") await queueLetter(uid, "RSA", { resignedOn: start, lwd }, null, "resignation");
+  await mail(email, "Resignation received", [`Dear ${esc(p.name.split(" ")[0])},`, `We've received your resignation. As per policy your notice period is <b>${notice} day${notice === 1 ? "" : "s"}</b>, so your last working day would be <b>${L.dmy(lwd)}</b>. You'll receive the formal acceptance letter separately.`,
+    "Please submit your handover in Atraski People at least 5 working days before your last working day. Paid leave isn't taken during notice.", `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], [], [mgr && mgr.email, ceo && ceo.email].filter(Boolean).join(",") || undefined);
   return { ok: true, lwd, notice };
 }
 async function opResign(c: Caller, b: Doc) {
@@ -373,11 +370,10 @@ async function opExitSign(c: Caller, b: Doc) {
   let next = await patchDoc(`exit/${b.uid}`, { handover: { [item!.k]: rec }, history: [...(ex!.history || []), { at, what: `${item!.label.split(":")[0]}: ${ok ? "signed off" : "not accepted"} by ${c.name}` }] });
   // No Dues Certificate once every clearance step is signed
   if (HANDOVER.every(h => next.handover && next.handover[h.k] && next.handover[h.k].ok) && !next.ndc) {
-    const { p } = await personOf(b.uid), s = await signer(), ref = await nextRef("NDC");
     const ms = await members(), nm = (id: string) => (ms.find(x => x.user_id === id) || {} as any).name || "";
-    const letter = L.letterNoDues(p, s, { ref, date: L.todayIST(), lwd: next.lwd, signoffs: HANDOVER.map(h => [h.label.split(":")[0].split(";")[0], `${nm(next.handover[h.k].by)} · ${ist(next.handover[h.k].at, false)}`] as [string, string]) });
-    const pdf = await pdfLetter([...(await folderFor(b.uid, p.name)), "Exit"], `No Dues Certificate ${ref} - ${cleanName(p.name)}`, letter);
-    next = await patchDoc(`exit/${b.uid}`, { stage: "nodues", ndc: { ref, url: pdf.url, id: pdf.id, at: nowMs() } });
+    const signoffs = HANDOVER.map(h => [h.label.split(":")[0].split(";")[0], `${nm(next.handover[h.k].by)} · ${ist(next.handover[h.k].at, false)}`]);
+    await queueLetter(b.uid, "NDC", { lwd: next.lwd, signoffs }, null, "exit clearance");
+    next = await patchDoc(`exit/${b.uid}`, { stage: "nodues", ndc: { queued: true, at: nowMs() } });
   }
   return { ok: true, stage: next.stage };
 }
@@ -417,15 +413,12 @@ async function opFnf(c: Caller, b: Doc) {
 async function opFnfPaid(c: Caller, b: Doc) {
   need(c.role === "owner", "Only the CEO can record the F&F payment.", 403);
   const ex = await getDoc(`exit/${b.uid}`); need(ex && ex.stage === "fnf", "Approve the F&F statement first.");
-  const { p, email } = await personOf(b.uid), s = await signer(), path = [...(await folderFor(b.uid, p.name)), "Exit"], date = L.todayIST();
-  const rl = L.letterRelieving(p, s, { ref: await nextRef("RL"), date, lwd: ex!.lwd }), xp = L.letterExperience(p, s, { ref: await nextRef("EXP"), date, lwd: ex!.lwd });
-  const [a, bb] = [await pdfLetter(path, `Relieving letter - ${cleanName(p.name)}`, rl), await pdfLetter(path, `Experience certificate - ${cleanName(p.name)}`, xp)];
-  await patchDoc(`exit/${b.uid}`, { stage: "closed", paidOn: /^\d{4}-\d{2}-\d{2}$/.test(b.paidOn || "") ? b.paidOn : date, relieving: { url: a.url, id: a.id }, experience: { url: bb.url, id: bb.id }, closedAt: nowMs(),
-    history: [...(ex!.history || []), { at: nowMs(), what: "F&F paid; relieving letter and experience certificate issued; access closed" }] });
+  const date = L.todayIST();
+  await queueLetter(b.uid, "RL", { lwd: ex!.lwd }, c, "F&F paid"); await queueLetter(b.uid, "EXP", { lwd: ex!.lwd }, c, "F&F paid");
+  await patchDoc(`exit/${b.uid}`, { stage: "closed", paidOn: /^\d{4}-\d{2}-\d{2}$/.test(b.paidOn || "") ? b.paidOn : date, relieving: { queued: true }, experience: { queued: true }, closedAt: nowMs(),
+    history: [...(ex!.history || []), { at: nowMs(), what: "F&F paid; relieving letter and experience certificate sent to the Letter Desk for release; access closed" }] });
   await patchDoc("config/roles", { users: { [b.uid]: { exited: ex!.lwd } } });
   const { error } = await admin.from("members").update({ role: "pending" }).eq("user_id", b.uid); if (error) console.error(error);
-  const alt = String((((await getDoc(`onboard/${b.uid}`)) || {}).f || {}).email || "");
-  await mail(alt || email, "Relieving letter and experience certificate", [`Dear ${esc(p.name.split(" ")[0])},`, "Your full-and-final settlement has been paid. Your relieving letter and experience certificate are attached. Thank you for your time at Atraski, and all the best!", `${esc(s.name)}<br>${esc(s.title)}, Atraski India`], [a.id, bb.id]);
   return { ok: true };
 }
 
