@@ -49,7 +49,7 @@ async function personOf(uid: string) {
     address: [f.curAddr, [f.curCity, f.curState, f.curPin].filter(Boolean).join(", ")].filter(Boolean).join("\n"),
     role: u.pos || "Team member", dept: u.dept || "", company: u.company || "Atraski India", etype: u.etype || "employee", tenure: Number(u.tenure) || undefined,
     location: office ? String(office.n).split(" · ")[0] : (u.base === "client" ? "Client site" : ""), manager: mgr || "", managerRole: u.manager ? ((r[u.manager] || {}).pos || "") : "",
-    join: u.join || "", code: u.code || "", ctc: Number(pay && pay.salary) || 0, basic: u.basic, hra: u.hra, probMonths, probEnd: u.probEnd, confirmed: u.confirmed };
+    join: u.join || "", code: u.code || "", ctc: Number(pay && pay.salary) || 0, basic: u.basic, hra: u.hra, probMonths, probEnd: u.probEnd, confirmed: u.confirmed, unpaid: !!u.unpaid };
   return { p, u, hrd, email: m && m.email || f.email || "" };
 }
 async function signer(): Promise<T.Signer> { const o = (await members()).find(x => x.role === "owner"); return { name: (o && o.name) || "Founder", title: "Founder & CEO" }; }

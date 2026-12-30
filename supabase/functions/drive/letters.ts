@@ -62,10 +62,10 @@ function splitLOI(g: number, b?: { basic?: number; hra?: number }) {
   const conveyance = Math.min(Math.round(g * 0.1), Math.max(0, g - basic - hra));
   return { basic, hra, conveyance, other: Math.max(0, g - basic - hra - conveyance) };
 }
-export function letterLOI(p: Person & { probMonths?: number }, s: Signer, o: { ref: string; date: string; acceptBy: string; docsDays?: number }): Letter {
+export function letterLOI(p: Person & { probMonths?: number; unpaid?: boolean }, s: Signer, o: { ref: string; date: string; acceptBy: string; docsDays?: number }): Letter {
   const emp = !p.etype || p.etype === "employee", g = Math.round(p.ctc || 0), sp = splitLOI(g, p), pm = p.probMonths ?? 6;
   const row = (k: string, v: number): [string, string] => [k, `${inr(v)} a month  ·  ${inr(v * 12)} a year`];
-  const word = emp ? "appointment" : p.etype === "intern" ? "internship" : "traineeship";
+  const word = emp ? "appointment" : p.etype === "intern" ? "internship" : "traineeship", unpaid = !emp && (p.unpaid || !g);
   return { kind: "LOI", title: KIND_NAME.LOI, blocks: [
     { t: "note", text: "CONFIDENTIAL" },
     { t: "p", text: `Date: ${letterDate(o.date)}\nRef No: ${o.ref}` },
@@ -74,11 +74,12 @@ export function letterLOI(p: Person & { probMonths?: number }, s: Signer, o: { r
     { t: "p", text: `Subject: Letter of Intent | ${p.role} | ${p.company || "Atraski India"}` },
     { t: "p", text: `Dear ${p.name.split(" ")[0]},` },
     { t: "p", text: `We are excited to express our intent to welcome you to ${p.company || "Atraski India"} as ${p.role}${p.dept ? " in " + p.dept : ""}. We believe you will be a valuable addition to our growing creative ecosystem.` },
-    { t: "p", text: `You will report to ${p.manager || "your reporting manager"}${p.managerRole ? ", " + p.managerRole : ""}, with a proposed joining date of ${letterDate(p.join || "")} at our ${p.location ? String(p.location).split(" · ")[0] + " office" : "office"}${p.workMode && p.workMode !== "Work from office" ? " (" + p.workMode + ")" : ""}.` },
+    { t: "p", text: `Your proposed joining date is ${letterDate(p.join || "")}, at our ${p.location ? String(p.location).split(" · ")[0] + " office" : "office"}${p.workMode && p.workMode !== "Work from office" ? " (" + p.workMode + ")" : ""}.` },
     emp ? { t: "p", text: `Your fixed gross salary will be ${inr(g * 12)} a year (Rupees ${words(g * 12)} only), which is ${inr(g)} a month. The break-up is below.` }
+        : unpaid ? { t: "p", text: `This is an unpaid ${p.tenure || 3}-month ${word}: no stipend or other payment is made for it. On completion you receive an internship completion certificate.` }
         : { t: "p", text: `Your stipend will be ${inr(g)} a month (Rupees ${words(g)} only), inclusive of all allowances, for a ${p.tenure || 3}-month ${word}.` },
     ...(emp ? [{ t: "h", text: "Salary break-up" } as Block, { t: "kv", rows: [row("Basic", sp.basic), row("HRA", sp.hra), row("Conveyance", sp.conveyance), row("Other allowances", sp.other), row("Fixed gross salary", g)] } as Block] : []),
-    { t: "p", text: "All payments are subject to Income Tax (TDS) and the other deductions the law requires." },
+    ...(unpaid ? [] : [{ t: "p", text: "All payments are subject to Income Tax (TDS) and the other deductions the law requires." } as Block]),
     { t: "h", text: "Before you join" },
     { t: "p", text: `1. Confirm your intent to join in Atraski People by ${letterDate(o.acceptBy)}.\n2. Upload your documents in Atraski People within ${o.docsDays || 3} working days, for the background and reference checks.\n3. This intent is subject to those checks and to final management approval.` },
     { t: "h", text: "Your first weeks" },

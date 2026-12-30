@@ -246,12 +246,13 @@ function viewHire(m){
     base: h("select", null, ...offices().map(([v, t]) => h("option", { value:v, text:t }))), ctc: h("input", { type:"number", placeholder:"Monthly CTC / stipend ₹" }), join: h("input", { type:"date" }),
     mgr: h("select", null, h("option", { value:"", text:"Pick who they report to" }), ...bosses().map(b => h("option", { value:b.id, text:`${b.name}${b.pos ? " · " + b.pos : ""}` }))),
     prob: h("select", null, ...PROBS.map(([v, t]) => h("option", { value:String(v), text:t }))),
-    seats: h("input", { type:"number", min:"1", max:"50", placeholder:"Seats" }) };
+    seats: h("input", { type:"number", min:"1", max:"50", placeholder:"Seats" }),
+    unpaid: h("input", { type:"checkbox" }) };
   const info = h("div", { class:"muted" });
   const pre = S.prefill; S.prefill = null;
   const etOf = v => v === "intern" || v === "trainee" ? v : "employee";
-  const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (f.tenure.parentNode) f.tenure.parentNode.hidden = emp; if (f.prob.parentNode) f.prob.parentNode.hidden = !emp; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
-  f.etype.onchange = syncType;
+  const syncType = () => { const emp = etOf(f.etype.value) === "employee"; f.tenure.disabled = emp; f.prob.disabled = !emp; if (f.tenure.parentNode) f.tenure.parentNode.hidden = emp; if (f.prob.parentNode) f.prob.parentNode.hidden = !emp; const intern = etOf(f.etype.value) === "intern"; if (f.unpaid.parentNode) f.unpaid.parentNode.hidden = !intern; if (!intern) f.unpaid.checked = false; f.ctc.disabled = f.unpaid.checked; if (f.unpaid.checked) f.ctc.value = ""; if (!emp) f.prob.value = "0"; else if (f.prob.value === "0" && posByName(f.pos.value)) f.prob.value = String(probMonthsOf(posByName(f.pos.value))); };
+  f.etype.onchange = syncType; f.unpaid.onchange = syncType;
   f.pos.onchange = () => { const p = posByName(f.pos.value); if (!p) { info.textContent = ""; return; } const b = S.bands[p.id]; const mgr = managerFor(p);
     f.mgr.value = mgr ? mgr.id : ""; f.prob.value = String(probMonthsOf(p)); f.seats.value = String(Number(p.hc) || 1); f.etype.value = levelOf(p); f.tenure.value = p.etype === "trainee" ? "4" : "3"; syncType();
     sumUp(); };
@@ -261,15 +262,15 @@ function viewHire(m){
   const out = h("div", { class:"muted" });
   const go2 = bbtn("Invite candidate", async () => {
     const p = posByName(f.pos.value); if (!p) throw new Error("Pick the position."); if (!f.name.value.trim() || !f.email.value.trim()) throw new Error("Add the name and email.");
-    const b = S.bands[p.id], ctc = Number(f.ctc.value) || 0; if (b && b.max && ctc > b.max && !confirm(`${inr(ctc)} is above the band for this role (${inr(b.max)}). Continue?`)) return;
+    const unpaid = etOf(f.etype.value) === "intern" && f.unpaid.checked, b = S.bands[p.id], ctc = unpaid ? 0 : Number(f.ctc.value) || 0; if (!unpaid && !ctc && !confirm("No monthly CTC / stipend entered. Continue? (For an unpaid internship, tick Unpaid internship.)")) return; if (b && b.max && ctc > b.max && !confirm(`${inr(ctc)} is above the band for this role (${inr(b.max)}). Continue?`)) return;
     const mgr = f.mgr.value ? { id: f.mgr.value } : managerFor(p); if (!mgr) throw new Error("Pick who they report to.");
     const seats = Math.max(1, Math.min(50, Math.round(Number(f.seats.value) || Number(p.hc) || 1)));
     if (seats !== (Number(p.hc) || 1)) { p.hc = seats; await savePositions(`${p.pos}: ${seats} seat${seats > 1 ? "s" : ""}`); }
     const r = await call({ op:"cand_create", name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(), role: p.pos, dept: p.dept, company: p.company || "Atraski", etype: etOf(f.etype.value), tenure: Number(f.tenure.value), base: f.base.value, manager: mgr.id, ctc, join: f.join.value, appUrl: APP });
-    if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) { const et = etOf(f.etype.value); await setDoc("cand/" + r.cid, { ...cd, etype: et, level: LEVELS.find(x => x[0] === f.etype.value)[1], probMonths: et === "employee" ? Number(f.prob.value) : 0, tenure: et === "employee" ? null : Number(f.tenure.value) }); } }
+    if (r.cid) { const cd = await getDoc("cand/" + r.cid); if (cd) { const et = etOf(f.etype.value); await setDoc("cand/" + r.cid, { ...cd, etype: et, level: LEVELS.find(x => x[0] === f.etype.value)[1], probMonths: et === "employee" ? Number(f.prob.value) : 0, tenure: et === "employee" ? null : Number(f.tenure.value), unpaid: unpaid || null }); } }
     out.replaceChildren(r.emailed ? "Invite emailed with their private link. " : "Candidate added. Email isn't connected: send them this link. ", r.link ? h("a", { href:r.link, target:"_blank", rel:"noopener", text:"Their link" }) : "");
     if (S.inviteFrom && r.cid) { const rc = await getDoc("hradmin/rec/c/" + S.inviteFrom); if (rc) await setDoc("hradmin/rec/c/" + S.inviteFrom, { ...rc, stage:"invited", invitedCid: r.cid, updatedAt: Date.now(), history: [...(rc.history || []), { at: Date.now(), by: S.me, stage:"invited" }] }); S.inviteFrom = null; recSyncSoon(); }
-    f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; await loadAll(); drawList();
+    f.name.value = f.email.value = f.phone.value = f.ctc.value = ""; f.unpaid.checked = false; syncType(); await loadAll(); drawList();
   }, "primary");
   const list = h("div");
   const drawList = () => {
@@ -282,17 +283,17 @@ function viewHire(m){
     if (["invited","returned"].includes(c.stage)) next = h("div", { class:"row" }, resend("joining-form link"), h("button", { class:"btn sm", onclick: () => copy(`${APP}join.html#${c.cid}.${c.token}`), text:"Copy their link" }), h("span", { class:"muted", text: c.openedAt ? "Opened" : "Not opened yet" }));
     if (c.loiReq && ["invited","returned","submitted"].includes(c.stage)) next = h("div", { class:"row" }, h("span", { class:"pill warn", text:"LOI waiting for the CEO's release" }), h("button", { class:"btn sm", onclick: () => go("letters"), text: isCEO() ? "Review in Letter Desk" : "Letter Desk" }));
     else if (c.stage === "submitted") { const by = h("input", { type:"date", value: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), title:"Accept by" });
-      next = h("div", { class:"row" }, h("span", { class:"muted", text:"accept by" }), by, bbtn(isCEO() ? "Issue LOI" : "Send LOI to CEO", async () => { if (!c.ctc || !c.join) throw new Error("Set the CTC and joining date in the portal (Hiring & exits) first."); if (!confirm(isCEO() ? `Issue the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month, joining ${dLong(c.join)}? It is saved to Drive and emailed.` : `Send the LOI for ${c.name} to the CEO? The candidate receives it only after the CEO releases it.`)) return; const r = await call({ op:"loi_issue", cid:c.cid, acceptBy: by.value }); toast(r && r.queued ? "Sent to the CEO for release" : "LOI issued and emailed"); await loadAll(); drawList(); }, "primary sm")); }
+      next = h("div", { class:"row" }, h("span", { class:"muted", text:"accept by" }), by, bbtn(isCEO() ? "Issue LOI" : "Send LOI to CEO", async () => { if ((!c.ctc && !c.unpaid) || !c.join) throw new Error("Set the CTC (or mark it an unpaid internship) and the joining date with Edit invite first."); if (!confirm(isCEO() ? `Issue the LOI to ${c.name} for ${c.role} ${c.unpaid ? "(unpaid internship)" : "at " + inr(c.ctc) + "/month"}, joining ${dLong(c.join)}? It is saved to Drive and emailed.` : `Send the LOI for ${c.name} to the CEO? The candidate receives it only after the CEO releases it.`)) return; const r = await call({ op:"loi_issue", cid:c.cid, acceptBy: by.value }); toast(r && r.queued ? "Sent to the CEO for release" : "LOI issued and emailed"); await loadAll(); drawList(); }, "primary sm")); }
     if (c.stage === "loi_sent") next = h("div", { class:"row" }, h("span", { class:"muted", text:`${c.loi.ref} · accept by ${dLong(c.loi.acceptBy)}` }), resend("LOI email"), h("button", { class:"btn sm", onclick: () => copy(`${APP}join.html#${c.cid}.${c.token}`), text:"Copy their link" }));
     if (c.stage === "loi_accepted") next = h("a", { class:"btn sm primary", href: APP + "#life", text:"Confirm joining in portal →" });
     if (c.stage === "joined") next = h("span", { class:"muted", text:"Appointment / engagement letter sent" });
     const filled = Object.values(c.details || {}).some(v => v != null && String(v).trim() !== "" && v !== false);
     const edit = h("div", { class:"row", style:"gap:6px;margin-top:4px" }, h("button", { class:"btn sm", onclick: () => openInvite(c), text:"Edit invite" }), filled ? h("button", { class:"btn sm", onclick: () => openCand(c), text:"Edit details" }) : null);
-    return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email }), edit), h("td", { text: c.role || "" }), h("td", { text: [c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
+    return h("tr", null, h("td", null, h("b", { text:c.name }), h("div", { class:"muted", text:c.email }), edit), h("td", { text: c.role || "" }), h("td", { text: [c.unpaid ? "Unpaid internship" : c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : ""].filter(Boolean).join(" · ") }), h("td", null, h("span", { class:"pill " + st[1], text:st[0] })), h("td", null, next));
   };
   m.append(h("div", { class:"panel" }, h("div", null, h("div", { class:"eyebrow", text:"Hiring pipeline" }), h("h2", { text:"Open seat → candidate → LOI → joining → appointment letter" })),
       h("p", { class:"muted", style:"margin:0", text:"Pick a position and everything else fills in from the master: department, company, employee/intern/trainee, manager, probation and seats. Change the level (intern, trainee, executive, assistant manager, manager, lead or head), tenure, who they report to, the probation period or the seats here if needed. The candidate gets a private link to submit their details and documents; then you issue the LOI here. When they join, the portal sends the appointment, internship or traineeship letter automatically." }),
-      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats)),
+      h("div", { class:"grid" }, h("label", { class:"f" }, "Position", f.pos), h("label", { class:"f" }, "Name", f.name), h("label", { class:"f" }, "Email", f.email), h("label", { class:"f" }, "Mobile", f.phone), h("label", { class:"f" }, "Office", f.base), h("label", { class:"f" }, "Monthly CTC / stipend", f.ctc), h("label", { class:"f" }, "Joining date", f.join), h("label", { class:"f" }, "Level", f.etype), h("label", { class:"f" }, "Tenure", f.tenure), h("label", { class:"f" }, "Reports to", f.mgr), h("label", { class:"f" }, "Probation period", f.prob), h("label", { class:"f" }, "Seats for this position", f.seats), h("label", { class:"f row", style:"align-items:center" }, f.unpaid, "Unpaid internship (no stipend)")),
       h("div", { class:"row" }, go2), out),
     h("div", { class:"panel" }, h("div", { class:"row between" }, h("h2", { text:"Candidates" }), h("button", { class:"btn sm", onclick: async () => { await loadAll(); drawList(); }, text:"Refresh" })), list));
   const edBox = h("div");
@@ -318,18 +319,19 @@ function viewHire(m){
       mgr: h("select", null, h("option", { value:"", text:"Not set" }), ...bosses().map(b => h("option", { value:b.id, text:`${b.name}${b.pos ? " · " + b.pos : ""}` }))),
       base: h("select", null, ...offices().map(([v, t]) => h("option", { value:v, text:t }))),
       ctc: h("input", { type:"number", value: c.ctc || "" }), join: h("input", { type:"date", value: c.join || "" }) };
+    const unp = h("input", { type:"checkbox" }); unp.checked = !!c.unpaid;
     e.pos.value = c.role || ""; e.etype.value = LEVELS.some(x => x[0] === c.etype) ? c.etype : (LEVELS.find(x => x[1] === c.level) || LEVELS.find(x => etOf(x[0]) === (c.etype || "employee")) || LEVELS[0])[0];
     e.prob.value = String(c.probMonths ?? 6); e.tenure.value = String(c.tenure || 3); e.mgr.value = c.manager || ""; e.base.value = c.base || e.base.value;
-    const sync = () => { const emp = etOf(e.etype.value) === "employee"; e.prob.parentNode && (e.prob.parentNode.hidden = !emp); e.tenure.parentNode && (e.tenure.parentNode.hidden = emp); };
-    e.etype.onchange = sync;
+    const sync = () => { const emp = etOf(e.etype.value) === "employee", intern = etOf(e.etype.value) === "intern"; e.prob.parentNode && (e.prob.parentNode.hidden = !emp); e.tenure.parentNode && (e.tenure.parentNode.hidden = emp); unp.parentNode && (unp.parentNode.hidden = !intern); if (!intern) unp.checked = false; e.ctc.disabled = unp.checked || locked; if (unp.checked) e.ctc.value = ""; };
+    e.etype.onchange = sync; unp.onchange = sync;
     const snap = () => Object.fromEntries(Object.entries(e).map(([k, el]) => [k, el.value])); const init = snap();
     const L = (t, el) => h("label", { class:"f" }, t, el);
     const why = h("input", { placeholder:"What was wrong? (kept in the record)", style:"flex:1;min-width:240px" });
-    const labels = { name:"Name", email:"Email", phone:"Mobile", role:"Position", etype:"Employment type", probMonths:"Probation", tenure:"Duration", manager:"Reports to", base:"Office", ctc:"CTC / stipend", join:"Joining date" };
+    const labels = { name:"Name", email:"Email", phone:"Mobile", role:"Position", etype:"Employment type", probMonths:"Probation", tenure:"Duration", manager:"Reports to", base:"Office", ctc:"CTC / stipend", join:"Joining date", unpaid:"Unpaid internship" };
     const panel = h("div", { class:"panel", style:"border:2px solid #E5C779" }, h("div", { class:"row between" }, h("h2", { text:`Edit invite: ${c.name}` }), h("button", { class:"btn sm", onclick: () => edBox.replaceChildren(), text:"Close" })),
       locked ? h("p", { class:"pill warn", text:"The LOI has already gone out with these terms, so they can't be changed here. Send back the LOI or raise a fresh one." }) :
         h("p", { class:"muted", style:"margin:0", text: c.loiReq ? "An LOI is waiting for the CEO's release: it will use these updated terms." : "Everything set at the invite. The LOI is made from these terms. Every change is recorded with your name, the date and the fields changed." }),
-      h("div", { class:"grid" }, L("Name", e.name), L("Email", e.email), L("Mobile", e.phone), L("Position", e.pos), L("Employment type", e.etype), L("Probation", e.prob), L("Duration", e.tenure), L("Reports to", e.mgr), L("Office", e.base), L("Monthly CTC / stipend ₹", e.ctc), L("Joining date", e.join)),
+      h("div", { class:"grid" }, L("Name", e.name), L("Email", e.email), L("Mobile", e.phone), L("Position", e.pos), L("Employment type", e.etype), L("Probation", e.prob), L("Duration", e.tenure), L("Reports to", e.mgr), L("Office", e.base), L("Monthly CTC / stipend ₹", e.ctc), L("Joining date", e.join), h("label", { class:"f row", style:"align-items:center" }, unp, "Unpaid internship (no stipend)")),
       locked ? null : h("div", { class:"row" }, why, bbtn("Save changes", async () => {
         const cd = await getDoc("cand/" + c.cid); if (!cd) throw new Error("Candidate not found.");
         if (["loi_sent","loi_accepted","joined","declined"].includes(cd.stage)) throw new Error("The LOI has already gone out with these terms.");
@@ -343,7 +345,8 @@ function viewHire(m){
         const changed = Object.keys(keyOf).filter(touched).map(k => keyOf[k]);
         if (et === "employee" && (touched("prob") || et0 !== "employee")) changed.push("probMonths");
         if (et !== "employee" && (touched("tenure") || et0 === "employee")) changed.push("tenure");
-        for (const k of Object.keys(next)) if (!changed.includes(k) && !(k === "level" && changed.includes("etype")) && !((k === "dept" || k === "company") && changed.includes("role")) && !((k === "probMonths" || k === "tenure") && changed.includes("etype"))) delete next[k];
+        const unpaidNow = et === "intern" && unp.checked; if (unpaidNow !== !!cd.unpaid) { changed.push("unpaid"); next.unpaid = unpaidNow || null; if (unpaidNow) { next.ctc = 0; if (!changed.includes("ctc")) changed.push("ctc"); } }
+        for (const k of Object.keys(next)) if (!changed.includes(k) && k !== "unpaid" && !(k === "level" && changed.includes("etype")) && !((k === "dept" || k === "company") && changed.includes("role")) && !((k === "probMonths" || k === "tenure") && changed.includes("etype"))) delete next[k];
         if (!changed.length) { toast("Nothing changed."); return; }
         if (why.value.trim().length < 3) throw new Error("Write briefly what was wrong.");
         const b = p && S.bands[p.id]; if (b && b.max && next.ctc > b.max && !confirm(`${inr(next.ctc)} is above the band for this role (${inr(b.max)}). Continue?`)) return;
@@ -509,7 +512,7 @@ const LKINDS = [["APT","Appointment / internship / traineeship letter"],["CNF","
 const LK = Object.fromEntries(LKINDS);
 // [key, label, type, placeholder]; type: text | date | num | area | check | sel:<a|b>
 const LFIELDS = {
-  APT: [["role","Designation","text"],["dept","Department","text"],["join","Date of joining","date"],["location","Place of posting","text"],["manager","Reporting manager","text"],["ctc","Monthly gross / stipend (₹)","num"],["probMonths","Probation (months, full-time only)","num"],["tenure","Duration (months, intern/trainee only)","num"],["duties","Role and responsibilities (optional)","area","One line or a short list of what this person will own. Leave empty to use the standard wording."]],
+  APT: [["role","Designation","text"],["dept","Department","text"],["join","Date of joining","date"],["location","Place of posting","text"],["unpaid","Unpaid internship (no stipend)","check"],["ctc","Monthly gross / stipend (₹)","num"],["probMonths","Probation (months, full-time only)","num"],["tenure","Duration (months, intern/trainee only)","num"],["duties","Role and responsibilities (optional)","area","One line or a short list of what this person will own. Leave empty to use the standard wording."]],
   CNF: [["effective","Confirmed with effect from","date"]],
   EXT: [["until","Probation extended until","date"],["reason","Reasons and goals for the extended period","area"]],
   INC: [["effective","Effective from","date"],["oldCtc","Current monthly gross (₹)","num"],["newCtc","Revised monthly gross (₹)","num"]],
@@ -534,7 +537,7 @@ async function prefill(kind, uid){
   const p = S.ppl[uid] || {}, f = {}, today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const pay = await getDoc("pay/" + uid).catch(() => null), sal = pay && pay.salary ? Number(pay.salary) : "";
   const pm = p.probEnd && p.join ? Math.round((new Date(p.probEnd) - new Date(p.join)) / (30.44 * 864e5)) : 6;
-  if (kind === "APT") Object.assign(f, { role:p.pos || "", dept:p.dept || "", join:p.join || "", ctc:sal, probMonths: p.etype === "employee" || !p.etype ? pm : "", tenure: p.etype === "intern" || p.etype === "trainee" ? (p.tenure || 3) : "" });
+  if (kind === "APT") Object.assign(f, { unpaid: p.etype === "intern" && (p.unpaid || !sal) ? true : "", role:p.pos || "", dept:p.dept || "", join:p.join || "", ctc:sal, probMonths: p.etype === "employee" || !p.etype ? pm : "", tenure: p.etype === "intern" || p.etype === "trainee" ? (p.tenure || 3) : "" });
   if (kind === "CNF") f.effective = p.probEnd || today;
   if (kind === "INC") f.oldCtc = sal;
   if (kind === "PRO") Object.assign(f, { promotion:"promotion", newDept:p.dept || "" });
@@ -557,11 +560,11 @@ function viewLetters(m){
     const lpv = h("div");
     m.append(h("div", { class:"panel" }, h("h2", { text:`Letters of Intent waiting for release (${loiq.length})` }),
       loiq.length ? h("table", null, h("thead", null, h("tr", null, ...["Candidate","Position","Terms","Raised by",""].map(t => h("th", { text:t })))), h("tbody", null, ...loiq.map(c => h("tr", null,
-        h("td", { text:c.name }), h("td", { text:c.role || "" }), h("td", { text:[c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : "", "accept by " + dLong(c.loiReq.acceptBy)].filter(Boolean).join(" · ") }),
+        h("td", { text:c.name }), h("td", { text:c.role || "" }), h("td", { text:[c.unpaid ? "Unpaid internship" : c.ctc ? inr(c.ctc) + "/mo" : "", c.join ? "joins " + dLong(c.join) : "", "accept by " + dLong(c.loiReq.acceptBy)].filter(Boolean).join(" · ") }),
         h("td", { text:`${c.loiReq.byName || "HR Admin"} · ${new Date(c.loiReq.at).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" })}` }),
         h("td", null, h("div", { class:"row" },
           bbtn("Preview", async () => { const r = await call({ op:"loi_issue", cid:c.cid, acceptBy:c.loiReq.acceptBy, preview:true }); lpv.replaceChildren(h("h2", { text:`Preview: LOI for ${c.name}` }), paper({ blocks:r.blocks })); lpv.scrollIntoView({ behavior:"smooth" }); }, "sm"),
-          isCEO() ? bbtn("Release LOI", async () => { if (!confirm(`Release the LOI to ${c.name} for ${c.role} at ${inr(c.ctc)}/month? It is saved to Drive and emailed to them.`)) return; await call({ op:"loi_issue", cid:c.cid, acceptBy:c.loiReq.acceptBy }); toast("LOI released to the candidate"); await loadAll(); go("letters"); }, "primary sm") : null,
+          isCEO() ? bbtn("Release LOI", async () => { if (!confirm(`Release the LOI to ${c.name} for ${c.role} ${c.unpaid ? "(unpaid internship)" : "at " + inr(c.ctc) + "/month"}? It is saved to Drive and emailed to them.`)) return; await call({ op:"loi_issue", cid:c.cid, acceptBy:c.loiReq.acceptBy }); toast("LOI released to the candidate"); await loadAll(); go("letters"); }, "primary sm") : null,
           isCEO() ? bbtn("Send back", async () => { const note = prompt("Note for HR Admin (optional)") ; if (note === null) return; await call({ op:"loi_return", cid:c.cid, note }); toast("Sent back"); await loadAll(); go("letters"); }, "sm") : null)))))) : h("p", { class:"muted", text:"Nothing waiting." }), lpv));
   }
   // queue

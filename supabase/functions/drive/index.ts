@@ -215,7 +215,8 @@ async function opLoiIssue(c: Caller, b: Doc) {
   const acceptBy = /^\d{4}-\d{2}-\d{2}$/.test(b.acceptBy || "") ? b.acceptBy : L.addDays(date, 3);
   const p: L.Person = { name: cd!.name, email: cd!.email, phone: cd!.phone, role: cd!.role, dept: cd!.dept, company: cd!.company === "At Buzz" ? "At Buzz" : "Atraski India", etype: cd!.etype,
     tenure: cd!.tenure, location: officeName(pol, cd!.base), workMode: cd!.workMode, join: cd!.join, ctc: cd!.ctc };
-  need(p.role && p.join && p.ctc, "Set the role, joining date and monthly CTC first.");
+  need(p.role && p.join && (p.ctc || (cd!.unpaid && cd!.etype === "intern")), "Set the role, joining date and monthly CTC (or mark it an unpaid internship) first.");
+  if (cd!.unpaid && cd!.etype === "intern") { (p as any).unpaid = true; p.ctc = 0; }
   if (cd!.manager) { const [ms, rd] = await Promise.all([members(), getDoc("config/roles")]); const m = ms.find((x: any) => x.user_id === cd!.manager); if (m) p.manager = m.name; const pos = rd && rd.users && rd.users[cd!.manager] && rd.users[cd!.manager].pos; if (pos) p.managerRole = pos; }
   const dt = cd!.details || {}; const addr = [dt.curAddr, [dt.curCity, dt.curState, dt.curPin].filter(Boolean).join(", ")].filter(Boolean).join("\n"); if (addr) p.address = addr;
   (p as any).probMonths = cd!.etype === "employee" || !cd!.etype ? (cd!.probMonths ?? 6) : 0;
@@ -243,7 +244,7 @@ async function opJoin(c: Caller, b: Doc) {
   const r = await roles(), code = String(b.code || "").trim().slice(0, 20) || await nextCode(r);
   // 1) access + employee record
   if (["pending"].includes(m!.role)) { const { error } = await admin.from("members").update({ role: "member" }).eq("user_id", uid); if (error) throw error; }
-  await patchDoc("config/roles", { users: { [uid]: { role: "employee", code, company: cd!.company, dept: cd!.dept || null, pos: cd!.role || null, etype: cd!.etype, tenure: cd!.tenure, join, base: cd!.base || null, manager: cd!.manager || null, cid: cd!.cid } } });
+  await patchDoc("config/roles", { users: { [uid]: { role: "employee", code, company: cd!.company, dept: cd!.dept || null, pos: cd!.role || null, etype: cd!.etype, tenure: cd!.tenure, join, base: cd!.base || null, manager: cd!.manager || null, cid: cd!.cid, unpaid: cd!.unpaid && cd!.etype === "intern" ? true : null } } });
   // 2) onboarding details + documents carry over
   const d = cd!.details || {};
   await putDoc(`onboard/${uid}`, { status: "verified", f: d, submittedAt: cd!.submittedAt || nowMs(), savedAt: nowMs(), hr: { by: c.uid, at: nowMs(), note: "Carried over from the candidate portal" } });

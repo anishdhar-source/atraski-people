@@ -6,7 +6,7 @@ export type Block = { t: "title" | "h" | "p" | "kv" | "sign" | "note"; text?: st
 export type Letter = { kind: string; title: string; blocks: Block[] };
 export type Person = { name: string; email?: string; phone?: string; address?: string; role: string; dept?: string; company?: string;
   etype?: string; tenure?: number; location?: string; manager?: string; managerRole?: string; join?: string; code?: string;
-  ctc?: number; basic?: number; hra?: number; probMonths?: number; probEnd?: string; confirmed?: string };
+  ctc?: number; basic?: number; hra?: number; probMonths?: number; probEnd?: string; confirmed?: string; unpaid?: boolean };
 export type Signer = { name: string; title: string };
 export type F = Record<string, any>;
 
@@ -66,13 +66,15 @@ const conf: Block = { t: "note", text: "PRIVATE & CONFIDENTIAL" };
 const toEmp = (p: Person): Block => ({ t: "p", text: `To,\n${p.name}${p.code ? " (" + p.code + ")" : ""}\n${where(p)}` });
 const signOff = (s: Signer): Block[] => [{ t: "p", text: "Yours sincerely," }, { t: "p", text: `${s.name}\n${s.title} | Atraski India` }];
 const special = (f: F): Block[] => f.special && String(f.special).trim() ? [{ t: "h", text: "Specific terms" }, { t: "p", text: String(f.special).trim() }] : [];
-const mgrOf = (p: Person, f: F) => f.manager || (p.manager ? `${p.manager}${p.managerRole ? ", " + p.managerRole : ""}` : "—");
+// Unpaid internship: ticked on the Letter Desk form, or (for letters raised automatically, with no form) marked on the employee record.
+const isUnpaid = (p: Person, f: F) => p.etype === "intern" && (f.unpaid === true || (f.unpaid === undefined && f.ctc === undefined && (!!p.unpaid || !p.ctc)));
 const policies = "These terms are read with the Atraski People Policies (ATR-HR-01 to ATR-HR-12), available in Atraski People, as revised from time to time. If a policy and this letter differ, the term that is better for you applies, and the law always prevails.";
 
 // The full terms for a probationer (APT) or an intern/trainee (INT/TRN). Numbered sections, as in Atraski's earlier agreements.
 function engagement(k: "APT" | "INT" | "TRN", p: Person, f: F): Block[] {
   const emp = k === "APT", word = emp ? "employment" : k === "INT" ? "internship" : "traineeship";
   const ctc = Number(f.ctc ?? p.ctc) || 0, pm = Number(f.probMonths ?? p.probMonths ?? 6), ten = Number(f.tenure ?? p.tenure ?? (k === "TRN" ? 3 : 3));
+  const unpaid = k === "INT" && isUnpaid(p, f);
   const join = f.join || p.join || "", end = !emp && join ? addDays(addMonths(join, ten), -1) : "";
   const S: Block[] = [];
   const sec = (n: number, h: string, ...ps: string[]) => { S.push({ t: "h", text: `${n}. ${h}` }); for (const x of ps) S.push({ t: "p", text: x }); };
@@ -85,15 +87,15 @@ function engagement(k: "APT" | "INT" | "TRN", p: Person, f: F): Block[] {
     f.duties && String(f.duties).trim() ? String(f.duties).trim() : `You will carry out the responsibilities of ${f.role || p.role} as briefed by your reporting manager, deliver assigned work on time and to the agreed quality, keep project trackers and records up to date, and follow all reasonable and lawful directions of the Company.`,
     "All client, vendor and creator communication is done only through Company email, phone numbers and accounts. Any page, group or database you create for Company work belongs to the Company, and admin access is shared with your reporting manager.");
   sec(4, emp ? "Compensation" : "Stipend",
-    ...(emp ? [`Your fixed gross salary is ${rupees(ctc)} a month, which is ${rupees(ctc * 12)} a year. The break-up is below. ${TAX}`]
+    ...(unpaid ? ["This is an unpaid internship: no stipend, salary or other payment is made for it. Approved business travel for internship work is reimbursed under ATR-HR-08."] : emp ? [`Your fixed gross salary is ${rupees(ctc)} a month, which is ${rupees(ctc * 12)} a year. The break-up is below. ${TAX}`]
       : [`Your stipend is ${rupees(ctc)} a month, inclusive of all allowances${ten ? `, which is ${inr(ctc * ten)} for the ${ten}-month term` : ""}. ${TAX}`]));
   if (emp) S.push({ t: "kv", rows: salRows(ctc, p) });
-  else S.push({ t: "kv", rows: [["Monthly stipend", inr(ctc)], ...(ten ? [[`For the ${ten}-month term`, inr(ctc * ten)] as [string, string]] : [])] });
+  else if (!unpaid) S.push({ t: "kv", rows: [["Monthly stipend", inr(ctc)], ...(ten ? [[`For the ${ten}-month term`, inr(ctc * ten)] as [string, string]] : [])] });
   S.push({ t: "p", text: emp
     ? "Performance is reviewed on the Atraski 70:30 model (70% project success, 30% contribution to the team) at months 4, 8 and 12, leading to one annual appraisal from confirmation (ATR-HR-05). A review does not guarantee an increase, and there is no salary review once notice has been given by either side. Payslips are available in Atraski People on request."
-    : "Your work is reviewed on the Atraski 70:30 model (70% deadline adherence and delivery, 30% quality and contribution) at the end of the term. The stipend is fixed for the term." });
+    : `Your work is reviewed on the Atraski 70:30 model (70% deadline adherence and delivery, 30% quality and contribution) at the end of the term.${unpaid ? "" : " The stipend is fixed for the term."}` });
   sec(5, emp ? "Training phase and probation" : "Training phase",
-    "The first 14 days are a mandatory, in-person Training & Assessment Phase (ATR-HR-01). No leave of any kind, short leave or work from home is available in these 14 days. Every day attended is paid. Unapproved absence, or an unsatisfactory assessment, may end the engagement with 1 day's notice from either side.",
+    `The first 14 days are a mandatory, in-person Training & Assessment Phase (ATR-HR-01). No leave of any kind, short leave or work from home is available in these 14 days.${unpaid ? "" : " Every day attended is paid."} Unapproved absence, or an unsatisfactory assessment, may end the engagement with 1 day's notice from either side.`,
     ...(emp ? [pm > 0
       ? `You will then continue on probation for ${pm} month${pm === 1 ? "" : "s"} from your date of joining. Confirmation is not automatic: your reporting manager reviews your work before the end date, and you will receive a confirmation, extension or separation letter on or before it. Probation can be extended once, by up to 3 months, with written reasons and goals.`
       : "You are not on probation: you are confirmed from your date of joining."] : []));
@@ -104,7 +106,7 @@ function engagement(k: "APT" | "INT" | "TRN", p: Person, f: F): Block[] {
     emp ? "After the training phase: 1 casual/sick leave a month while on probation, and 12 a year once confirmed; 15 days of earned leave a year after 12 months of service; 3 days of bereavement leave; 2 short leaves of 1 hour a month; and 1 day of work from home a month. All leave and WFH are applied for and approved in Atraski People in advance (ATR-HR-03, ATR-HR-04)."
       : "After the training phase: 1 casual/sick leave a month (not taken in a row), 2 short leaves of 1 hour a month and 1 day of work from home a month, applied for and approved in Atraski People in advance (ATR-HR-03, ATR-HR-04). Leave without approval is unpaid.");
   sec(8, "Confidentiality, IP and social media",
-    "Everything you create in the course of your work (strategies, decks, designs, edits, footage, code and frameworks) belongs to the Company from the moment it is made, and you assign all rights in it to the Company; your salary or stipend is full payment for this. Client and Company information is confidential during and after your engagement. Work is shown publicly only after it is live, tagged 'Created at Atraski', and never with client metrics or budgets (ATR-HR-06).",
+    `Everything you create in the course of your work (strategies, decks, designs, edits, footage, code and frameworks) belongs to the Company from the moment it is made, and you assign all rights in it to the Company${unpaid ? ", with no payment due for this" : "; your salary or stipend is full payment for this"}. Client and Company information is confidential during and after your engagement. Work is shown publicly only after it is live, tagged 'Created at Atraski', and never with client metrics or budgets (ATR-HR-06).`,
     "Working files are kept on the Atraski Google Drive, not on personal drives. You will not accept any payment, commission, gift or side arrangement from a client, creator or vendor, and will declare any conflict of interest to your reporting manager.");
   sec(9, "Exclusive engagement and non-solicitation",
     `During your ${word} you will not take up any other employment, freelance or consulting work, especially for clients or in services that compete with the Company, without the CEO's written approval. For 12 months after your last working day you will not solicit the Company's clients or employees that you worked with, or use the Company's confidential information to draw away its clients, creators or vendors. This does not stop you from taking up a new job.`);
@@ -112,8 +114,8 @@ function engagement(k: "APT" | "INT" | "TRN", p: Person, f: F): Block[] {
     "Company equipment is issued against a signed asset record, used only for Company work and returned in working condition (ATR-HR-07). Only deductions the law allows are made from pay. A recovery for loss or damage is made only after you are told in writing and given a fair chance to respond (ATR-HR-09).");
   sec(11, "Notice and separation",
     emp ? "Notice, from either side and given in writing by email: 1 day during the training phase, 15 days during probation, and 30 days once confirmed. Only the CEO can shorten or waive notice, in writing. Paid leave is not taken during notice. The Company may pay salary in lieu of notice."
-      : `Either side may end the ${word} early with 15 days' written notice by email (1 day during the training phase). Only the CEO can shorten or waive notice, in writing. The Company may pay the stipend in lieu of notice.`,
-    `Before your last working day you submit a complete handover, return all Company assets and move all files to the Atraski Drive; this is signed off in Atraski People. Unserved notice is recovered at (monthly gross ÷ 30) for each day. Your full-and-final settlement is paid within 45–60 days of your last working day, after the No Dues Certificate. Your relieving letter${emp ? " and experience certificate are" : " and completion certificate are"} issued with it (ATR-HR-10).`,
+      : `Either side may end the ${word} early with 15 days' written notice by email (1 day during the training phase). Only the CEO can shorten or waive notice, in writing.${unpaid ? "" : " The Company may pay the stipend in lieu of notice."}`,
+    unpaid ? "Before your last working day you submit a complete handover, return all Company assets and move all files to the Atraski Drive; this is signed off in Atraski People. Your internship completion certificate is issued once the handover is signed off (ATR-HR-10)." : `Before your last working day you submit a complete handover, return all Company assets and move all files to the Atraski Drive; this is signed off in Atraski People. Unserved notice is recovered at (monthly gross ÷ 30) for each day. Your full-and-final settlement is paid within 45–60 days of your last working day, after the No Dues Certificate. Your relieving letter${emp ? " and experience certificate are" : " and completion certificate are"} issued with it (ATR-HR-10).`,
     `The Company may end the ${word} without notice for serious misconduct (such as fraud, harassment, leaking confidential information, or 3 working days of absence without contact), established through the process in ATR-HR-11.`);
   sec(12, "Conduct",
     "You will follow the Code of Conduct (ATR-HR-11) and the Prevention of Sexual Harassment policy (ATR-HR-12). Atraski is an equal opportunity organisation and does not discriminate on the basis of gender, caste, religion, age, disability, sexual orientation or background.");
@@ -133,7 +135,7 @@ export function build(kind: string, p: Person, s: Signer, f: F, ref: string, dat
         { t: "p", text: `Dear ${first(p)},` },
         { t: "p", text: `Congratulations! We are thrilled to welcome you to the Atraski team. Following your interviews and the Letter of Intent you accepted, we are pleased to ${k === "APT" ? "appoint you" : "engage you"} as ${role} on the terms below.` },
         { t: "kv", rows: [["Name", p.name], ["Employee code", p.code || "—"], ["Designation", role], ["Department", f.dept || p.dept || "—"], ["Company", co(p)],
-          ["Reporting manager", mgrOf(p, f)], ["Date of joining", longDate(f.join || p.join || "")], ["Place of posting", f.location || p.location || "—"], ["Category", ETYPE[p.etype || "employee"]]] },
+          ["Date of joining", longDate(f.join || p.join || "")], ["Place of posting", f.location || p.location || "—"], ["Category", k === "INT" && isUnpaid(p, f) ? "Intern (unpaid)" : ETYPE[p.etype || "employee"]]] },
         ...engagement(k, p, f), ...special(f),
         { t: "p", text: `Please read this letter carefully and accept it in Atraski People to confirm the terms. We look forward to building, creating and scaling meaningful work together.` },
         ...signOff(s)]);
