@@ -803,7 +803,7 @@ tbody tr[aria-selected="true"] td{background:var(--office-bg)}
         <dl class="kv" id="myProfile"></dl>
       </div>
       <div class="panel stack">
-        <div><span class="eyebrow">ATR-HR-02 · 03 · 04 · v3.0</span><h2>Rules at a glance</h2></div>
+        <div><span class="eyebrow" id="rulesVer">ATR-HR-02 · 03 · 04 · v3.0</span><h2>Rules at a glance</h2></div>
         <ul class="rules" id="rulesList"></ul>
       </div>
     </div>
@@ -2277,6 +2277,7 @@ function renderReqs(){
   updateHint();
 }
 function renderRules(){
+  { const rv = document.getElementById("rulesVer"); if (rv) rv.textContent = `ATR-HR-02 · 03 · 04 · ${v4() ? "leave v4.0" : "v3.0"}`; }
   const wo = (P.weekOff||[]).map(d => DOW_LONG[d]).join(", ");
   const items = [
     ["Hours (ATR-HR-02): ", `punch in by ${t12(P.flexTo)}; from ${t12(P.flexTo).replace(/00/, "01")} it's a late mark. Work ${P.fullHours} hours: earliest punch-out is your punch-in + ${P.fullHours} hours.`],
